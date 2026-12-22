@@ -34,8 +34,17 @@ To install it so you can type "rustease" anywhere:
 USE
     rustease src/main.rs
     rustease hello.c
-    rustease .          (a folder: starts in the file panel)
-    rustease            (same as "rustease .")
+    rustease            (opens your main folder)
+    rustease C:\code\game   (copies that folder into the main folder)
+
+MAIN FOLDER
+    Everything you make lives in RusteaseProjects in your user folder
+    (C:\Users\you\RusteaseProjects on Windows). Set RUSTEASE_HOME to use
+    a different place.
+    Opening a folder from somewhere else copies it there. The original is
+    not changed, so later edits are only in the copy. Cargo's "target"
+    build folder is not copied. An existing copy is never overwritten.
+    Opening a single existing file edits it where it is.
 
 KEYS
     Ctrl+E or F2    file panel (press again inside it to hide it)
@@ -65,7 +74,9 @@ FILE PANEL
     Up / Down       move
     Enter / Right   open a file, or open and close a folder
     Left            close a folder, or jump to its parent
-    Backspace       show the folder above
+    Backspace       show the folder above (stops at the main folder)
+    o               open a folder (type or paste its path)
+    h               go to the main folder
     n               new file
     m               new folder (same thing as a directory)
     A new item goes inside the selected folder if it is open, otherwise
@@ -96,6 +107,7 @@ CODE LAYOUT (src folder)
     syntax.rs   colouring for Rust and C
     build.rs    compiling and finding errors
     tree.rs     the file panel
+    home.rs     the main folder and copying folders into it
     update.rs   checking for and installing new versions
     lsp.rs      talks to rust-analyzer and clangd
     json.rs     reads and writes their messages

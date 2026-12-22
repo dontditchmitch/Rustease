@@ -12,7 +12,7 @@ use crate::input::{Key, Parser};
 use crate::syntax::{self, Kind, Lang, State};
 use crate::tree::Tree;
 use crate::update::{self, Release};
-use crate::{build, term};
+use crate::{build, home, term};
 
 const TAB: usize = 4;
 
@@ -25,6 +25,11 @@ struct Parked {
     left: usize,
 }
 
+/// A path as shown on screen: starting at the main folder when it is inside it.
+fn short<'a>(path: &'a Path, home: &Path) -> &'a Path {
+    home.parent().and_then(|p| path.strip_prefix(p).ok()).unwrap_or(path)
+}
+
 struct Naming {
     dir: PathBuf,
     folder: bool,
@@ -32,9 +37,9 @@ struct Naming {
 }
 
 impl Naming {
-    fn prompt(&self) -> String {
+    fn prompt(&self, home: &Path) -> String {
         let kind = if self.folder { "folder" } else { "file" };
-        let dir = self.dir.strip_prefix(".").unwrap_or(&self.dir);
+        let dir = short(&self.dir, home);
         format!("New {kind} in {}{}: {}", dir.display(), std::path::MAIN_SEPARATOR, self.name)
     }
 }
@@ -51,6 +56,8 @@ pub struct Editor {
     updates: Receiver<Release>,
     update: Option<Release>, // a newer version that can be installed
     naming: Option<Naming>, // Some while asking for a new file or folder name
+    opening: Option<String>, // Some while asking which folder to open
+    home: PathBuf,           // the main folder; the file panel stays inside it
     lang: Lang,
     cur: Pos,
     want_x: usize, // screen column to return to when moving up and down
@@ -90,9 +97,18 @@ fn col_at(line: &[char], target: usize) -> usize {
 }
 
 impl Editor {
-    pub fn start(path: PathBuf) -> io::Result<Self> {
+    pub fn start(path: Option<PathBuf>) -> io::Result<Self> {
+        let home = home::dir()?;
+        let mut path = path.unwrap_or_else(|| home.clone());
+        // A new file given by name alone belongs in the main folder.
+        if !path.exists() && path.parent().is_some_and(|p| p.as_os_str().is_empty()) {
+            path = home.join(path);
+        }
         let folder = path.is_dir();
-        let root = if folder { path.clone() } else { PathBuf::from(".") };
+        let (mut root, mut note) = (home.clone(), String::new());
+        if folder {
+            (root, note) = home::import(&path, &home)?;
+        }
         let mut ed = Editor {
             buf: Buffer::from_text(""),
             path: PathBuf::new(),
@@ -106,6 +122,8 @@ impl Editor {
             updates: update::check_in_background(),
             update: None,
             naming: None,
+            opening: None,
+            home: home.clone(),
             cur: (0, 0),
             want_x: 0,
             top: 0,
@@ -122,7 +140,11 @@ impl Editor {
             ed.path = path;
             ed.sync_server();
         }
-        ed.message = "^E files  ^S save  ^Q quit  ^F find  ^Z undo  F5 build  F6 run".into();
+        ed.message = if note.is_empty() {
+            "^E files  ^S save  ^Q quit  ^F find  ^Z undo  F5 build  F6 run".into()
+        } else {
+            note
+        };
         Ok(ed)
     }
 
@@ -303,7 +325,7 @@ impl Editor {
             self.tree.refresh();
             self.show_tree = true;
             self.in_tree = true;
-            self.message = "n new file  m new folder  Enter open  Left close  Esc editor".into();
+            self.message = "n file  m folder  o open folder  h main folder  Esc editor".into();
         }
     }
 
@@ -316,10 +338,10 @@ impl Editor {
                     Ok(path) if !n.folder => {
                         if self.switch_to(&path) {
                             self.in_tree = false;
-                            self.message = format!("Created {}", path.display());
+                            self.message = format!("Created {}", short(&path, &self.home).display());
                         }
                     }
-                    Ok(path) => self.message = format!("Created {}", path.display()),
+                    Ok(path) => self.message = format!("Created {}", short(&path, &self.home).display()),
                     Err(e) => self.message = format!("Could not create: {e}"),
                 }
                 return;
@@ -334,6 +356,39 @@ impl Editor {
         self.naming = Some(n);
     }
 
+    fn open_folder(&mut self, typed: &str) {
+        // Windows "Copy as path" puts quotes around the path.
+        let typed = typed.trim().trim_matches('"');
+        if typed.is_empty() {
+            return;
+        }
+        // A short name means a folder in the main folder, if there is one.
+        let inside = self.home.join(typed);
+        let source = if inside.is_dir() { inside } else { PathBuf::from(typed) };
+        match home::import(&source, &self.home) {
+            Ok((folder, note)) => {
+                self.tree = Tree::new(folder);
+                self.message = note;
+            }
+            Err(e) => self.message = format!("Could not open folder: {e}"),
+        }
+    }
+
+    fn handle_opening(&mut self, key: Key) {
+        let Some(mut typed) = self.opening.take() else { return };
+        match key {
+            Key::Esc => return,
+            Key::Enter => return self.open_folder(&typed),
+            Key::Backspace => {
+                typed.pop();
+            }
+            Key::Char(c) => typed.push(c),
+            Key::Paste(s) => typed.extend(s.chars().filter(|c| !c.is_control())),
+            _ => {}
+        }
+        self.opening = Some(typed);
+    }
+
     fn handle_tree(&mut self, key: Key) {
         let page = term::size().0 as isize - 2;
         match key {
@@ -344,7 +399,9 @@ impl Editor {
             Key::Home => self.tree.selected = 0,
             Key::End => self.tree.step(isize::MAX),
             Key::Left => self.tree.collapse(),
-            Key::Backspace => self.tree.go_up(),
+            Key::Backspace if self.tree.root != self.home => self.tree.go_up(),
+            Key::Char('o') => self.opening = Some(String::new()),
+            Key::Char('h') => self.tree = Tree::new(self.home.clone()),
             Key::Char(c @ ('n' | 'm')) => {
                 self.naming = Some(Naming { dir: self.tree.target_dir(), folder: c == 'm', name: String::new() });
             }
@@ -372,7 +429,7 @@ impl Editor {
             self.draw()?;
             for key in parser.feed(&term::read_input()?) {
                 match key {
-                    Key::F5 | Key::Ctrl('b') | Key::F6 | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() => {
+                    Key::F5 | Key::Ctrl('b') | Key::F6 | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() => {
                         let run = matches!(key, Key::F6 | Key::Ctrl('r'));
                         drop(raw); // give the normal screen to the compiler
                         self.build(run);
@@ -419,6 +476,9 @@ impl Editor {
     }
 
     fn handle(&mut self, key: Key) {
+        if self.opening.is_some() {
+            return self.handle_opening(key);
+        }
         if self.naming.is_some() {
             return self.handle_naming(key);
         }
@@ -724,7 +784,7 @@ impl Editor {
             out.push_str("\x1b[K\r\n");
         }
 
-        let shown = self.path.strip_prefix(".").unwrap_or(&self.path);
+        let shown = short(&self.path, &self.home);
         let name: String = shown.display().to_string().chars().filter(|c| !c.is_control()).collect();
         let status = format!(
             " {}{}  {:?}  Ln {}, Col {}",
@@ -736,9 +796,10 @@ impl Editor {
         );
         let status: String = status.chars().take(cols).collect();
         let _ = write!(out, "\x1b[7m{status:<cols$}\x1b[0m\r\n");
-        let bottom = match (&self.naming, &self.search) {
-            (Some(n), _) => n.prompt(),
-            (_, Some(q)) => format!("Find: {q}"),
+        let bottom = match (&self.naming, &self.opening, &self.search) {
+            (Some(n), _, _) => n.prompt(&self.home),
+            (_, Some(typed), _) => format!("Open folder: {typed}"),
+            (_, _, Some(q)) => format!("Find: {q}"),
             _ => self.message.clone(),
         };
         out.extend(bottom.chars().take(cols.saturating_sub(1)));
@@ -747,7 +808,7 @@ impl Editor {
             self.draw_menu(&mut out, self.cur.0 - self.top, side + gutter + cx - self.left, height, cols);
         }
         match &self.search {
-            None if self.naming.is_some() => {
+            None if self.naming.is_some() || self.opening.is_some() => {
                 let x = screen_x(&bottom.chars().collect::<Vec<_>>(), bottom.chars().count()) + 1;
                 let _ = write!(out, "\x1b[{};{}H\x1b[?25h", rows, x.min(cols));
             }

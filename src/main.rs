@@ -2,6 +2,7 @@ mod buffer;
 mod build;
 mod complete;
 mod editor;
+mod home;
 mod input;
 mod json;
 mod lsp;
@@ -11,15 +12,15 @@ mod tree;
 mod update;
 
 fn main() {
-    // A file, a folder, or nothing (meaning the current folder).
-    let path = std::env::args_os().nth(1).unwrap_or_else(|| ".".into());
-    match path.to_str() {
+    // A file, a folder, or nothing (meaning the main folder).
+    let path = std::env::args_os().nth(1);
+    match path.as_ref().and_then(|p| p.to_str()) {
         Some("--version") => return println!("rustease {}", update::VERSION),
         Some("--update") => return update_now(),
         _ => {}
     }
     update::clean_up();
-    let result = editor::Editor::start(path.into()).and_then(|mut e| e.run());
+    let result = editor::Editor::start(path.map(Into::into)).and_then(|mut e| e.run());
     if let Err(e) = result {
         eprintln!("rustease: {e}");
         std::process::exit(1);
