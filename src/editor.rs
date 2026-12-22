@@ -429,6 +429,13 @@ impl Editor {
             self.draw()?;
             for key in parser.feed(&term::read_input()?) {
                 match key {
+                    Key::Ctrl('o') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() => {
+                        drop(raw); // the normal screen still holds the last output
+                        println!("\nPress Enter to return to the editor.");
+                        io::stdin().read_line(&mut String::new())?;
+                        raw = term::RawMode::new()?;
+                        self.draw()?;
+                    }
                     Key::F5 | Key::Ctrl('b') | Key::F6 | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() => {
                         let run = matches!(key, Key::F6 | Key::Ctrl('r'));
                         drop(raw); // give the normal screen to the compiler
@@ -646,7 +653,7 @@ impl Editor {
             return;
         };
         let cargo = job.command.get_program() == "cargo";
-        println!("Building...");
+        println!("\n----- building -----");
         // Compiler messages go to stderr; capture them, leave stdout/stdin attached.
         let result = job
             .command
@@ -686,6 +693,8 @@ impl Editor {
                     self.message = if status.success() { "Finished OK".into() } else { format!("Failed: {status}") };
                 }
                 if run && !cargo && status.success() {
+                    println!("----- program output -----");
+                    let _ = io::stdout().flush();
                     let exe = build::output_of(&std::path::absolute(&built).unwrap_or_default());
                     match std::process::Command::new(exe).current_dir(&job.dir).status() {
                         Ok(s) => self.message = format!("Program ended: {s}"),
@@ -695,7 +704,10 @@ impl Editor {
             }
             Err(e) => self.message = format!("Could not start the compiler: {e}"),
         }
-        println!("\n{}\nPress Enter to return.", self.message);
+        if !run && self.message == "Finished OK" {
+            self.message = "Built OK. F5 only builds: press F6 (or Ctrl+R) to run it.".into();
+        }
+        println!("\n----- {} -----\nPress Enter to return. Ctrl+O in the editor shows this again.", self.message);
     }
 
     fn draw_tree_row(&self, out: &mut String, i: usize, w: usize) {

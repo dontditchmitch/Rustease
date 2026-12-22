@@ -56,8 +56,9 @@ KEYS
     Ctrl+G          find next
     Ctrl+Z          undo
     Ctrl+Y          redo
-    F5 or Ctrl+B    save and build
+    F5 or Ctrl+B    save and build only (does not run)
     F6 or Ctrl+R    save, build and run
+    Ctrl+O          show the last output again
 
 CODE COMPLETION
     Up / Down to choose, Enter or Tab to accept, Esc to close.

@@ -47,6 +47,25 @@ pub fn output_of(full: &Path) -> PathBuf {
     full.with_extension(std::env::consts::EXE_EXTENSION)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs on Windows and Linux in the GitHub build.
+    #[test]
+    fn single_rust_file_builds_and_runs() {
+        let dir = std::env::temp_dir().join(format!("rustease run {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("hello.rs");
+        std::fs::write(&file, "fn main() { println!(\"Hello, world!\"); }").unwrap();
+        let mut job = job(Lang::Rust, &file, true).unwrap();
+        assert!(job.command.current_dir(&job.dir).status().unwrap().success());
+        let out = Command::new(output_of(&file)).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Hello, world!");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
 /// Finds "path:line:col: error..." (the format of gcc and cargo's short messages).
 /// Returns the file, and the zero-based row and column.
 pub fn first_error(output: &str, dir: &Path) -> Option<(PathBuf, usize, usize)> {
