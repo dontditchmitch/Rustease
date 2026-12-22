@@ -9,7 +9,7 @@ DOWNLOAD
 
 UPDATES
     Rustease looks for a newer release when it starts. If there is one, the
-    bottom line says so (after your next key press). Ctrl+U installs it,
+    bottom line says so. Ctrl+U installs it,
     then restart. Nothing is installed unless you ask.
         rustease --update     update without opening the editor
         rustease --version    show the version
@@ -93,10 +93,12 @@ BUILDING YOUR CODE FROM THE EDITOR
     C file: gcc -Wall -Wextra -g (gcc must be installed and on your PATH)
     On an error, the file is opened and the cursor jumps to the first one.
 
+CLOCK
+    Your local time is shown at the right of the status bar.
+
 NOTES
     Use Windows Terminal or the VS Code terminal. VS Code may grab some
     Ctrl shortcuts for itself; F5/F6 or a separate terminal avoids that.
-    After resizing the window, press any key to redraw.
     Undo goes back one keystroke at a time.
     Multi-file C projects are not built yet.
 

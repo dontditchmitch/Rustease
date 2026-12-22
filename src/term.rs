@@ -27,7 +27,29 @@ impl Drop for RawMode {
     }
 }
 
-pub use sys::{read_input, size};
+pub use sys::{read_input, size, wait_input};
+
+/// Local time such as "4:05 PM".
+pub fn clock() -> String {
+    let (hour, minute) = sys::local_time();
+    twelve_hour(hour, minute)
+}
+
+fn twelve_hour(hour: u32, minute: u32) -> String {
+    let half = if hour < 12 { "AM" } else { "PM" };
+    format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn clock_format() {
+        assert_eq!(super::twelve_hour(0, 5), "12:05 AM");
+        assert_eq!(super::twelve_hour(12, 0), "12:00 PM");
+        assert_eq!(super::twelve_hour(16, 46), "4:46 PM");
+        assert!(super::clock().ends_with('M'));
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod sys {
@@ -45,7 +67,20 @@ mod sys {
         y: u16,
     }
 
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+
+    #[repr(C, align(8))]
+    struct Tm([i32; 32]); // starts with sec, min, hour; larger than `struct tm`
+
     extern "C" {
+        fn poll(fds: *mut PollFd, count: std::ffi::c_ulong, ms: i32) -> i32;
+        fn time(t: *mut std::ffi::c_long) -> std::ffi::c_long;
+        fn localtime_r(t: *const std::ffi::c_long, out: *mut Tm) -> *mut Tm;
         fn tcgetattr(fd: i32, t: *mut Saved) -> i32;
         fn tcsetattr(fd: i32, when: i32, t: *const Saved) -> i32;
         fn cfmakeraw(t: *mut Saved);
@@ -78,6 +113,28 @@ mod sys {
             (w.row as usize, w.col as usize)
         } else {
             (24, 80)
+        }
+    }
+
+    pub fn local_time() -> (u32, u32) {
+        let mut tm = Tm([0; 32]);
+        unsafe {
+            let now = time(std::ptr::null_mut());
+            localtime_r(&now, &mut tm);
+        }
+        (tm.0[2] as u32, tm.0[1] as u32)
+    }
+
+    /// True once input is waiting; false after `ms` milliseconds without any.
+    pub fn wait_input(ms: u32) -> io::Result<bool> {
+        let mut fd = PollFd { fd: 0, events: 1, revents: 0 };
+        match unsafe { poll(&mut fd, 1, ms as i32) } {
+            0 => Ok(false),
+            n if n > 0 => Ok(true),
+            _ => match io::Error::last_os_error() {
+                e if e.kind() == io::ErrorKind::Interrupted => Ok(false), // window resized
+                e => Err(e),
+            },
         }
     }
 
@@ -117,8 +174,39 @@ mod sys {
         max: [i16; 2],
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    struct SystemTime {
+        year: u16,
+        month: u16,
+        weekday: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        millis: u16,
+    }
+
+    /// INPUT_RECORD, laid out for its keyboard form.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Record {
+        kind: u16,
+        pad: u16,
+        down: i32,
+        repeat: u16,
+        key: u16,
+        scan: u16,
+        ch: u16,
+        modifiers: u32,
+    }
+
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetLocalTime(t: *mut SystemTime);
+        fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+        fn PeekConsoleInputW(h: Handle, rec: *mut Record, len: u32, read: *mut u32) -> i32;
+        fn ReadConsoleInputW(h: Handle, rec: *mut Record, len: u32, read: *mut u32) -> i32;
         fn GetStdHandle(n: u32) -> Handle;
         fn GetConsoleMode(h: Handle, mode: *mut u32) -> i32;
         fn SetConsoleMode(h: Handle, mode: u32) -> i32;
@@ -163,6 +251,43 @@ mod sys {
         }
         let [l, t, r, b] = info.window;
         ((b - t + 1) as usize, (r - l + 1) as usize)
+    }
+
+    pub fn local_time() -> (u32, u32) {
+        let mut t = SystemTime::default();
+        unsafe { GetLocalTime(&mut t) };
+        (t.hour as u32, t.minute as u32)
+    }
+
+    /// True once a key press is waiting; false after `ms` milliseconds without one.
+    pub fn wait_input(ms: u32) -> io::Result<bool> {
+        unsafe {
+            let h = GetStdHandle(STD_IN);
+            loop {
+                if WaitForSingleObject(h, ms) != 0 {
+                    return Ok(false);
+                }
+                let (mut rec, mut n) = (Record::default(), 0);
+                if PeekConsoleInputW(h, &mut rec, 1, &mut n) == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                if n == 0 {
+                    return Ok(false);
+                }
+                // Shift, Ctrl, Alt, Caps Lock, Windows keys, Num and Scroll Lock.
+                let modifier = matches!(rec.key, 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0x91);
+                let is_key = rec.kind == 1;
+                if is_key && ((rec.down != 0 && (rec.ch != 0 || !modifier)) || rec.ch != 0 && rec.key == 0x12) {
+                    return Ok(true);
+                }
+                // Key releases, focus and resize events carry no text: discard,
+                // otherwise ReadConsoleW would sit waiting and stop the clock.
+                ReadConsoleInputW(h, &mut rec, 1, &mut n);
+                if rec.kind == 4 {
+                    return Ok(false); // resized: redraw now
+                }
+            }
+        }
     }
 
     // ReadConsoleW directly: Rust's stdin treats Ctrl+Z as end-of-file on Windows.

@@ -422,11 +422,10 @@ impl Editor {
         let mut raw = term::RawMode::new()?;
         let mut parser = Parser::default();
         while !self.done {
-            if let Ok(release) = self.updates.try_recv() {
-                self.message = format!("Version {} is available. Press Ctrl+U to install it.", release.version);
-                self.update = Some(release);
-            }
             self.draw()?;
+            if !self.wait_for_input()? {
+                continue; // something on screen changed: draw it
+            }
             for key in parser.feed(&term::read_input()?) {
                 match key {
                     Key::Ctrl('o') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() => {
@@ -452,6 +451,24 @@ impl Editor {
             }
         }
         Ok(())
+    }
+
+    /// Wait for a key, giving up when the screen needs redrawing anyway.
+    fn wait_for_input(&mut self) -> io::Result<bool> {
+        let seen = (term::clock(), term::size());
+        loop {
+            if term::wait_input(500)? {
+                return Ok(true);
+            }
+            if let Ok(release) = self.updates.try_recv() {
+                self.message = format!("Version {} is available. Press Ctrl+U to install it.", release.version);
+                self.update = Some(release);
+                return Ok(false);
+            }
+            if (term::clock(), term::size()) != seen {
+                return Ok(false);
+            }
+        }
     }
 
     fn line_len(&self, row: usize) -> usize {
@@ -806,8 +823,12 @@ impl Editor {
             self.cur.0 + 1,
             cx + 1
         );
-        let status: String = status.chars().take(cols).collect();
-        let _ = write!(out, "\x1b[7m{status:<cols$}\x1b[0m\r\n");
+        // The clock sits at the right end of the status bar.
+        let clock = format!(" {} ", term::clock());
+        let room = cols.saturating_sub(clock.len());
+        let status: String = status.chars().take(room).collect();
+        let clock: String = clock.chars().take(cols).collect();
+        let _ = write!(out, "\x1b[7m{status:<room$}{clock}\x1b[0m\r\n");
         let bottom = match (&self.naming, &self.opening, &self.search) {
             (Some(n), _, _) => n.prompt(&self.home),
             (_, Some(typed), _) => format!("Open folder: {typed}"),
