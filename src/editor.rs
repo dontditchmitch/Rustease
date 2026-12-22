@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
 
 use crate::buffer::{Buffer, Pos};
 use crate::complete::{self, is_word, Menu};
@@ -10,6 +11,7 @@ use crate::lsp::Servers;
 use crate::input::{Key, Parser};
 use crate::syntax::{self, Kind, Lang, State};
 use crate::tree::Tree;
+use crate::update::{self, Release};
 use crate::{build, term};
 
 const TAB: usize = 4;
@@ -46,6 +48,8 @@ pub struct Editor {
     in_tree: bool, // keys go to the file panel
     servers: Servers,
     menu: Option<Menu>,
+    updates: Receiver<Release>,
+    update: Option<Release>, // a newer version that can be installed
     naming: Option<Naming>, // Some while asking for a new file or folder name
     lang: Lang,
     cur: Pos,
@@ -99,6 +103,8 @@ impl Editor {
             in_tree: folder,
             servers: Servers::default(),
             menu: None,
+            updates: update::check_in_background(),
+            update: None,
             naming: None,
             cur: (0, 0),
             want_x: 0,
@@ -155,6 +161,23 @@ impl Editor {
         self.set_cursor(next.cur);
         self.sync_server();
         true
+    }
+
+    fn install_update(&mut self) {
+        self.message = "Updating...".into();
+        let _ = self.draw();
+        let found = match self.update.take() {
+            Some(r) => Ok(Some(r)),
+            None => update::check(),
+        };
+        self.message = match found {
+            Ok(Some(r)) => match update::install(&r) {
+                Ok(()) => format!("Updated to {}. Restart Rustease to use it.", r.version),
+                Err(e) => format!("Update failed: {e}"),
+            },
+            Ok(None) => format!("Already up to date ({})", update::VERSION),
+            Err(e) => format!("Update check failed: {e}"),
+        };
     }
 
     /// Tell the language server about this file, so it can start reading the project.
@@ -342,6 +365,10 @@ impl Editor {
         let mut raw = term::RawMode::new()?;
         let mut parser = Parser::default();
         while !self.done {
+            if let Ok(release) = self.updates.try_recv() {
+                self.message = format!("Version {} is available. Press Ctrl+U to install it.", release.version);
+                self.update = Some(release);
+            }
             self.draw()?;
             for key in parser.feed(&term::read_input()?) {
                 match key {
@@ -403,6 +430,9 @@ impl Editor {
         }
         if key != Key::Ctrl('q') {
             self.quit_armed = false;
+        }
+        if key == Key::Ctrl('u') {
+            return self.install_update();
         }
         if matches!(key, Key::F2 | Key::Ctrl('e')) {
             return self.toggle_tree();

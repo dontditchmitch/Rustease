@@ -3,6 +3,25 @@ Rustease - a small terminal text editor for Rust and C
 
 No external libraries. You only need Rust (cargo) to build it.
 
+DOWNLOAD
+    Ready-made programs are on the Releases page once a release is published:
+    https://github.com/dontditchmitch/Rustease/releases
+
+UPDATES
+    Rustease looks for a newer release when it starts. If there is one, the
+    bottom line says so (after your next key press). Ctrl+U installs it,
+    then restart. Nothing is installed unless you ask.
+        rustease --update     update without opening the editor
+        rustease --version    show the version
+    Set the environment variable RUSTEASE_NO_UPDATE_CHECK to turn off the
+    check at startup. Updating needs curl (included with Windows 10 and 11).
+
+PUBLISHING A RELEASE (maintainer)
+    Change "version" in Cargo.toml, run cargo build, commit, then:
+        git tag v0.2.0
+        git push origin main v0.2.0
+    The tag must match the version. GitHub builds and publishes the rest.
+
 BUILD (in the rustease folder)
     cargo build --release
 
@@ -21,6 +40,7 @@ USE
 KEYS
     Ctrl+E or F2    file panel (press again inside it to hide it)
     Ctrl+Space      complete code (Ctrl+N does the same)
+    Ctrl+U          check for and install an update
     Ctrl+S          save
     Ctrl+Q          quit (press twice to discard unsaved changes)
     Ctrl+F          find (Enter to search, Esc to cancel)
@@ -76,6 +96,7 @@ CODE LAYOUT (src folder)
     syntax.rs   colouring for Rust and C
     build.rs    compiling and finding errors
     tree.rs     the file panel
+    update.rs   checking for and installing new versions
     lsp.rs      talks to rust-analyzer and clangd
     json.rs     reads and writes their messages
     complete.rs the completion menu
