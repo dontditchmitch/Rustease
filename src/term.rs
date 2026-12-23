@@ -4,8 +4,9 @@
 
 use std::io::{self, Write};
 
-const ENTER: &str = "\x1b[?1049h\x1b[?2004h"; // alternate screen, bracketed paste
-const LEAVE: &str = "\x1b[?2004l\x1b[?1049l\x1b[0m\x1b[?25h";
+// Alternate screen, bracketed paste, mouse clicks and drags.
+const ENTER: &str = "\x1b[?1049h\x1b[?2004h\x1b[?1002h\x1b[?1006h";
+const LEAVE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?2004l\x1b[?1049l\x1b[0m\x1b[?25h";
 
 /// Raw mode for as long as this value is alive (also restored on panic).
 pub struct RawMode(sys::Saved);
@@ -226,8 +227,8 @@ mod sys {
             if GetConsoleMode(i, &mut im) == 0 || GetConsoleMode(o, &mut om) == 0 {
                 return Err(io::Error::last_os_error());
             }
-            // Off: processed, line, echo, quick-edit. On: VT input.
-            let raw_in = (im & !(0x1 | 0x2 | 0x4 | 0x40)) | 0x80 | 0x200;
+            // Off: processed, line, echo, quick-edit. On: mouse, VT input.
+            let raw_in = (im & !(0x1 | 0x2 | 0x4 | 0x40)) | 0x10 | 0x80 | 0x200;
             // On: processed output, VT processing, no auto newline return.
             let raw_out = om | 0x1 | 0x4 | 0x8;
             if SetConsoleMode(i, raw_in) == 0 || SetConsoleMode(o, raw_out) == 0 {

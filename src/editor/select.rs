@@ -1,0 +1,406 @@
+//! Selections, the clipboard, block edits, multiple cursors and the mouse.
+
+use std::io::Write as _;
+
+use super::{col_at, screen_x, width, Editor, TAB};
+use crate::buffer::{Line, Pos};
+use crate::input::{Key, Mouse};
+use crate::syntax::Lang;
+use crate::term;
+
+fn to_lines(text: &str) -> Vec<Line> {
+    text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(|l| l.chars().collect()).collect()
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let mut n = [0u8; 3];
+        n[..chunk.len()].copy_from_slice(chunk);
+        let v = u32::from_be_bytes([0, n[0], n[1], n[2]]);
+        for i in 0..4 {
+            out.push(if i <= chunk.len() { T[(v >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+
+impl Editor {
+    /// The selected range, start first.
+    pub(super) fn selection(&self) -> Option<(Pos, Pos)> {
+        let a = self.anchor?;
+        (a != self.cur).then(|| (a.min(self.cur), a.max(self.cur)))
+    }
+
+    /// Replace the selection with `text` as a single undo step.
+    fn replace_selection(&mut self, from: Pos, to: Pos, text: &str) {
+        let mut new = to_lines(text);
+        let end = (from.0 + new.len() - 1, new[new.len() - 1].len() + if new.len() == 1 { from.1 } else { 0 });
+        new[0].splice(0..0, self.buf.lines[from.0][..from.1].iter().copied());
+        new.last_mut().unwrap().extend_from_slice(&self.buf.lines[to.0][to.1..]);
+        self.buf.replace(from.0, to.0 - from.0 + 1, new, self.cur, end);
+        self.anchor = None;
+        self.set_cursor(end);
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let (from, to) = self.selection()?;
+        let mut out = String::new();
+        for row in from.0..=to.0 {
+            let line = &self.buf.lines[row];
+            let a = if row == from.0 { from.1 } else { 0 };
+            let b = if row == to.0 { to.1 } else { line.len() };
+            out.extend(&line[a..b]);
+            if row < to.0 {
+                out.push('\n');
+            }
+        }
+        Some(out)
+    }
+
+    /// Copy the selection, or the whole current line if nothing is selected.
+    fn copy(&mut self) {
+        let text = self.selected_text().unwrap_or_else(|| {
+            let mut line: String = self.buf.lines[self.cur.0].iter().collect();
+            line.push('\n');
+            line
+        });
+        // OSC 52 asks the terminal to put it on the system clipboard too.
+        print!("\x1b]52;c;{}\x07", base64(text.as_bytes()));
+        let _ = std::io::stdout().flush();
+        self.message = "Copied".into();
+        self.clipboard = text;
+    }
+
+    fn cut(&mut self) {
+        self.copy();
+        let (from, to) = self.selection().unwrap_or_else(|| {
+            let row = self.cur.0;
+            if row + 1 < self.buf.lines.len() {
+                ((row, 0), (row + 1, 0))
+            } else {
+                ((row, 0), (row, self.buf.lines[row].len()))
+            }
+        });
+        self.replace_selection(from, to, "");
+        self.message = "Cut".into();
+    }
+
+    /// The rows touched by the selection (or the cursor's row).
+    fn block(&self) -> (usize, usize) {
+        match self.selection() {
+            // A selection ending at the very start of a line leaves that line out.
+            Some((from, to)) => (from.0, if to.1 == 0 && to.0 > from.0 { to.0 - 1 } else { to.0 }),
+            None => (self.cur.0, self.cur.0),
+        }
+    }
+
+    /// Change every line of the block in one undo step.
+    fn edit_block(&mut self, edit: impl Fn(&mut Line)) {
+        let (first, last) = self.block();
+        let mut new: Vec<Line> = self.buf.lines[first..=last].to_vec();
+        new.iter_mut().for_each(edit);
+        if new[..] == self.buf.lines[first..=last] {
+            return;
+        }
+        let keep = self.anchor.is_some();
+        self.buf.replace(first, last - first + 1, new, self.cur, (last, 0));
+        if keep {
+            // Keep whole lines selected so the key can be pressed again.
+            self.anchor = Some((first, 0));
+            self.set_cursor((last, usize::MAX));
+        } else {
+            self.set_cursor(self.cur);
+        }
+    }
+
+    fn indent(&mut self) {
+        self.edit_block(|l| {
+            if !l.is_empty() {
+                l.splice(0..0, [' '; TAB]);
+            }
+        });
+    }
+
+    fn unindent(&mut self) {
+        self.edit_block(|l| {
+            let n = if l.first() == Some(&'\t') { 1 } else { l.iter().take(TAB).take_while(|c| **c == ' ').count() };
+            l.drain(..n);
+        });
+    }
+
+    fn toggle_comment(&mut self) {
+        if self.lang == Lang::Plain {
+            return;
+        }
+        let start = |l: &Line| l.iter().position(|c| !c.is_whitespace());
+        let commented = |l: &Line| start(l).map(|i| l[i..].starts_with(&['/', '/']));
+        let (first, last) = self.block();
+        let all = self.buf.lines[first..=last].iter().filter_map(commented).all(|c| c);
+        self.edit_block(move |l| {
+            let Some(i) = start(l) else { return };
+            if all {
+                let space = l.get(i + 2) == Some(&' ');
+                l.drain(i..i + 2 + space as usize);
+            } else {
+                l.splice(i..i, ['/', '/', ' ']);
+            }
+        });
+    }
+
+    /// Add a cursor on the line above or below, in the same column.
+    fn add_cursor(&mut self, delta: isize) {
+        self.anchor = None;
+        let x = match self.column {
+            Some((_, x)) => x,
+            None => screen_x(&self.buf.lines[self.cur.0], self.cur.1),
+        };
+        let first = self.column.map_or(self.cur.0, |c| c.0);
+        let row = self.cur.0.saturating_add_signed(delta).min(self.buf.lines.len() - 1);
+        self.cur = (row, col_at(&self.buf.lines[row], x));
+        self.want_x = x;
+        self.column = Some((first, x));
+        self.message = format!("{} cursors (Esc to finish)", first.abs_diff(row) + 1);
+    }
+
+    /// Keys while there are several cursors. Returns false to end that mode.
+    fn handle_column(&mut self, key: &Key) -> bool {
+        let Some((start, x)) = self.column else { return false };
+        let (first, last) = (start.min(self.cur.0), start.max(self.cur.0));
+        let mut lines: Vec<Line> = self.buf.lines[first..=last].to_vec();
+        let mut new_x = x;
+        match key {
+            Key::Char(c) => {
+                for l in &mut lines {
+                    // Pad short lines so the text lines up.
+                    while screen_x(l, l.len()) < x {
+                        l.push(' ');
+                    }
+                    l.insert(col_at(l, x), *c);
+                }
+                new_x = x + width(*c, x);
+            }
+            Key::Backspace if x > 0 => {
+                for l in &mut lines {
+                    let col = col_at(l, x);
+                    if col > 0 && screen_x(l, col) == x {
+                        l.remove(col - 1);
+                    }
+                }
+                new_x = x - 1;
+            }
+            Key::Delete => {
+                for l in &mut lines {
+                    let col = col_at(l, x);
+                    if col < l.len() {
+                        l.remove(col);
+                    }
+                }
+            }
+            Key::Backspace => {}
+            Key::Left => new_x = x.saturating_sub(1),
+            Key::Right => new_x = x + 1,
+            Key::Esc => {
+                self.column = None;
+                self.message.clear();
+                return true;
+            }
+            _ => return false,
+        }
+        let row = self.cur.0;
+        let cursor = (row, col_at(&lines[row - first], new_x));
+        if lines[..] != self.buf.lines[first..=last] {
+            self.buf.replace(first, last - first + 1, lines, self.cur, cursor);
+        }
+        self.cur = cursor;
+        self.want_x = new_x;
+        self.column = Some((start, new_x));
+        true
+    }
+
+    /// Selection keys. Returns true if the key is fully dealt with.
+    pub(super) fn handle_selection(&mut self, key: &Key) -> bool {
+        match key {
+            Key::AltUp => self.add_cursor(-1),
+            Key::AltDown => self.add_cursor(1),
+            _ if self.handle_column(key) => {}
+            Key::Shift(moved) => {
+                self.column = None;
+                let anchor = self.anchor.unwrap_or(self.cur);
+                self.move_cursor(moved);
+                self.anchor = Some(anchor);
+            }
+            _ => {
+                self.column = None;
+                return self.handle_block_key(key);
+            }
+        }
+        true
+    }
+
+    fn handle_block_key(&mut self, key: &Key) -> bool {
+        let selection = self.selection();
+        match key {
+            Key::Ctrl('a') => {
+                let last = self.buf.lines.len() - 1;
+                self.anchor = Some((0, 0));
+                self.set_cursor((last, usize::MAX));
+            }
+            Key::Ctrl('c') => self.copy(),
+            Key::Ctrl('x') => self.cut(),
+            Key::Ctrl('v') => {
+                let text = self.clipboard.clone();
+                let (from, to) = selection.unwrap_or((self.cur, self.cur));
+                self.replace_selection(from, to, &text);
+            }
+            Key::Comment => self.toggle_comment(),
+            Key::BackTab => self.unindent(),
+            Key::Tab if selection.is_some_and(|(a, b)| a.0 != b.0) => self.indent(),
+            Key::Char(c) if selection.is_some() => {
+                let (from, to) = selection.unwrap();
+                self.replace_selection(from, to, &c.to_string());
+            }
+            Key::Paste(s) if selection.is_some() => {
+                let (from, to) = selection.unwrap();
+                self.replace_selection(from, to, s);
+            }
+            Key::Backspace | Key::Delete if selection.is_some() => {
+                let (from, to) = selection.unwrap();
+                self.replace_selection(from, to, "");
+            }
+            Key::Enter | Key::Tab if selection.is_some() => {
+                let (from, to) = selection.unwrap();
+                self.replace_selection(from, to, "");
+                return false; // then do the normal thing
+            }
+            Key::Esc => self.anchor = None,
+            _ => {
+                self.anchor = None;
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn handle_mouse(&mut self, m: Mouse) {
+        if self.naming.is_some() || self.opening.is_some() || self.search.is_some() {
+            return;
+        }
+        let (side, gutter, height) = self.layout;
+        let over_tree = m.x < side;
+        match m.button {
+            // Wheel: scroll without moving the cursor.
+            64 | 65 => {
+                let by: isize = if m.button == 64 { -3 } else { 3 };
+                if over_tree {
+                    let max = self.tree.rows.len().saturating_sub(1);
+                    self.tree.top = self.tree.top.saturating_add_signed(by).min(max);
+                    self.tree.selected = self.tree.selected.clamp(self.tree.top, (self.tree.top + height - 1).min(max));
+                } else {
+                    self.menu = None;
+                    self.top = self.top.saturating_add_signed(by).min(self.buf.lines.len() - 1);
+                    self.follow = false;
+                }
+            }
+            // Left button: press (0) or drag (32).
+            0 | 32 if m.down => {
+                self.follow = true;
+                let press = m.button == 0;
+                if press && over_tree {
+                    let i = self.tree.top + m.y;
+                    if m.y < height && i < self.tree.rows.len() {
+                        self.tree.selected = i;
+                        self.in_tree = true;
+                        self.handle(Key::Enter);
+                    }
+                    return;
+                }
+                if over_tree || self.path.as_os_str().is_empty() || (press && m.y >= height) {
+                    return;
+                }
+                self.menu = None;
+                self.column = None;
+                self.in_tree = false;
+                let row = (self.top + m.y.min(height)).min(self.buf.lines.len() - 1);
+                let target = (m.x.saturating_sub(side + gutter)) + self.left;
+                let pos = (row, col_at(&self.buf.lines[row], target));
+                if press {
+                    self.anchor = Some(pos);
+                }
+                self.set_cursor(pos);
+                // Clicking a line number selects that line.
+                if press && m.x < side + gutter {
+                    self.anchor = Some((row, 0));
+                    let end = if row + 1 < self.buf.lines.len() { (row + 1, 0) } else { (row, usize::MAX) };
+                    self.set_cursor(end);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn update_layout(&mut self) -> (usize, usize, usize, usize) {
+        let (rows, cols) = term::size();
+        let height = rows.saturating_sub(2).max(1);
+        let gutter = self.buf.lines.len().to_string().len() + 1;
+        // Width of the file panel, including its divider.
+        let side = if self.show_tree { (cols / 3).min(32) } else { 0 };
+        self.layout = (side, gutter, height);
+        (rows, cols, side, gutter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn editor(text: &str) -> Editor {
+        let mut e = Editor::blank(std::env::temp_dir(), false);
+        e.buf = crate::buffer::Buffer::from_text(text);
+        e.path = "t.rs".into();
+        e.lang = Lang::Rust;
+        e
+    }
+
+    #[test]
+    fn block_edits_are_one_undo_step() {
+        let mut e = editor("a\n  b\nc");
+        e.handle(Key::Shift(Box::new(Key::Down)));
+        e.handle(Key::Shift(Box::new(Key::Down)));
+        e.handle(Key::Shift(Box::new(Key::End)));
+        e.handle(Key::Tab);
+        assert_eq!(e.buf.text(), "    a\n      b\n    c");
+        e.handle(Key::Comment);
+        assert_eq!(e.buf.text(), "    // a\n      // b\n    // c");
+        e.handle(Key::Comment);
+        e.handle(Key::BackTab);
+        assert_eq!(e.buf.text(), "a\n  b\nc");
+        e.handle(Key::Char('z'));
+        assert_eq!(e.buf.text(), "z");
+        e.handle(Key::Ctrl('z'));
+        assert_eq!(e.buf.text(), "a\n  b\nc");
+    }
+
+    #[test]
+    fn several_cursors() {
+        let mut e = editor("one\n\nsix");
+        e.handle(Key::End);
+        e.handle(Key::AltDown);
+        e.handle(Key::AltDown);
+        e.handle(Key::Char(';'));
+        assert_eq!(e.buf.text(), "one;\n   ;\nsix;");
+        e.handle(Key::Backspace);
+        assert_eq!(e.buf.text(), "one\n   \nsix");
+    }
+
+    #[test]
+    fn mouse_drag_selects() {
+        let mut e = editor("hello\nworld");
+        e.layout = (0, 2, 10);
+        e.handle(Key::Mouse(Mouse { button: 0, x: 4, y: 0, down: true }));
+        e.handle(Key::Mouse(Mouse { button: 32, x: 4, y: 1, down: true }));
+        assert_eq!(e.selected_text().as_deref(), Some("llo\nwo"));
+        assert_eq!(base64(b"Ma"), "TWE=");
+    }
+}

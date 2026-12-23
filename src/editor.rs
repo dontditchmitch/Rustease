@@ -14,7 +14,11 @@ use crate::tree::Tree;
 use crate::update::{self, Release};
 use crate::{build, home, term};
 
+mod select;
+
 const TAB: usize = 4;
+const LINE_BG: &str = "\x1b[48;5;236m";
+const SELECT_BG: &str = "\x1b[48;5;24m";
 
 /// An open file that is not on screen right now.
 struct Parked {
@@ -68,6 +72,11 @@ pub struct Editor {
     last_search: String,
     quit_armed: bool,
     pub done: bool,
+    anchor: Option<Pos>,            // where the selection started
+    column: Option<(usize, usize)>, // several cursors: first row and screen column
+    clipboard: String,
+    follow: bool, // scroll to keep the cursor visible
+    layout: (usize, usize, usize), // file panel width, line number width, text rows
 }
 
 /// How many screen columns a character takes when it starts at column `x`.
@@ -109,31 +118,9 @@ impl Editor {
         if folder {
             (root, note) = home::import(&path, &home)?;
         }
-        let mut ed = Editor {
-            buf: Buffer::from_text(""),
-            path: PathBuf::new(),
-            lang: Lang::Plain,
-            others: Vec::new(),
-            tree: Tree::new(root),
-            show_tree: folder,
-            in_tree: folder,
-            servers: Servers::default(),
-            menu: None,
-            updates: update::check_in_background(),
-            update: None,
-            naming: None,
-            opening: None,
-            home: home.clone(),
-            cur: (0, 0),
-            want_x: 0,
-            top: 0,
-            left: 0,
-            message: String::new(),
-            search: None,
-            last_search: String::new(),
-            quit_armed: false,
-            done: false,
-        };
+        let mut ed = Editor::blank(root, folder);
+        ed.home = home;
+        ed.updates = update::check_in_background();
         if !folder {
             ed.buf = Buffer::open(&path)?;
             ed.lang = syntax::detect(&path.to_string_lossy());
@@ -146,6 +133,40 @@ impl Editor {
             note
         };
         Ok(ed)
+    }
+
+    /// An editor with no file, rooted at `root`. Does not touch the network.
+    fn blank(root: PathBuf, show_tree: bool) -> Self {
+        Editor {
+            buf: Buffer::from_text(""),
+            path: PathBuf::new(),
+            lang: Lang::Plain,
+            others: Vec::new(),
+            home: root.clone(),
+            tree: Tree::new(root),
+            show_tree,
+            in_tree: show_tree,
+            servers: Servers::default(),
+            menu: None,
+            updates: std::sync::mpsc::channel().1,
+            update: None,
+            naming: None,
+            opening: None,
+            cur: (0, 0),
+            want_x: 0,
+            top: 0,
+            left: 0,
+            message: String::new(),
+            search: None,
+            last_search: String::new(),
+            quit_armed: false,
+            done: false,
+            anchor: None,
+            column: None,
+            clipboard: String::new(),
+            follow: true,
+            layout: (0, 2, 22),
+        }
     }
 
     /// Show another file, keeping the current one (and its unsaved edits) in memory.
@@ -178,6 +199,9 @@ impl Editor {
             self.others.push(old);
         }
         self.lang = syntax::detect(&self.path.to_string_lossy());
+        self.anchor = None;
+        self.column = None;
+        self.follow = true;
         self.top = next.top;
         self.left = next.left;
         self.set_cursor(next.cur);
@@ -499,7 +523,28 @@ impl Editor {
         }
     }
 
+    fn move_cursor(&mut self, key: &Key) {
+        let (row, col) = self.cur;
+        match key {
+            Key::Left if col > 0 => self.set_cursor((row, col - 1)),
+            Key::Left if row > 0 => self.set_cursor((row - 1, usize::MAX)),
+            Key::Right if col < self.line_len(row) => self.set_cursor((row, col + 1)),
+            Key::Right if row + 1 < self.buf.lines.len() => self.set_cursor((row + 1, 0)),
+            Key::Up => self.vertical(-1),
+            Key::Down => self.vertical(1),
+            Key::PageUp => self.vertical(-(term::size().0 as isize - 2)),
+            Key::PageDown => self.vertical(term::size().0 as isize - 2),
+            Key::Home => self.set_cursor((row, 0)),
+            Key::End => self.set_cursor((row, usize::MAX)),
+            _ => {}
+        }
+    }
+
     fn handle(&mut self, key: Key) {
+        if let Key::Mouse(m) = key {
+            return self.handle_mouse(m);
+        }
+        self.follow = true;
         if self.opening.is_some() {
             return self.handle_opening(key);
         }
@@ -528,6 +573,9 @@ impl Editor {
             if self.path.as_os_str().is_empty() {
                 return;
             }
+        }
+        if key != Key::Ctrl('q') && self.handle_selection(&key) {
+            return;
         }
         let (row, col) = self.cur;
         match key {
@@ -607,16 +655,9 @@ impl Editor {
                     self.buf.delete(self.cur, (row + 1, 0), self.cur);
                 }
             }
-            Key::Left if col > 0 => self.set_cursor((row, col - 1)),
-            Key::Left if row > 0 => self.set_cursor((row - 1, usize::MAX)),
-            Key::Right if col < self.line_len(row) => self.set_cursor((row, col + 1)),
-            Key::Right if row + 1 < self.buf.lines.len() => self.set_cursor((row + 1, 0)),
-            Key::Up => self.vertical(-1),
-            Key::Down => self.vertical(1),
-            Key::PageUp => self.vertical(-(term::size().0 as isize - 2)),
-            Key::PageDown => self.vertical(term::size().0 as isize - 2),
-            Key::Home => self.set_cursor((row, 0)),
-            Key::End => self.set_cursor((row, usize::MAX)),
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End => {
+                self.move_cursor(&key)
+            }
             _ => {}
         }
     }
@@ -755,19 +796,82 @@ impl Editor {
         let _ = write!(out, "{style}{text}{:pad$}\x1b[0m\x1b[90m│\x1b[0m", "", pad = w - x);
     }
 
+    fn draw_line(&self, out: &mut String, row: usize, line: &[char], state: State, gutter: usize, text_w: usize) -> State {
+        let current = row == self.cur.0 && !self.in_tree;
+        let selection = self.selection();
+        let selected = |col: usize| selection.is_some_and(|(a, b)| (row, col) >= a && (row, col) < b);
+        // Screen column of an extra cursor on this row.
+        let extra = self
+            .column
+            .filter(|&(first, _)| row != self.cur.0 && row >= first.min(self.cur.0) && row <= first.max(self.cur.0))
+            .map(|c| c.1);
+        let base = if current && selection.is_none() { LINE_BG } else { "" };
+        let number = if current { "\x1b[1;37m" } else { "\x1b[90m" };
+        let _ = write!(out, "{base}{number}{:>w$} \x1b[0m{base}", row + 1, w = gutter - 1);
+
+        let (kinds, next) = syntax::highlight(self.lang, line, state);
+        let (mut x, mut last) = (0, (Kind::Normal, base));
+        let end = self.left + text_w;
+        for (col, (&c, &k)) in line.iter().zip(&kinds).enumerate() {
+            let w = width(c, x);
+            if x >= end {
+                break;
+            }
+            if x + w > self.left {
+                let bg = if extra.is_some_and(|e| e >= x && e < x + w) {
+                    "\x1b[7m"
+                } else if selected(col) {
+                    SELECT_BG
+                } else {
+                    base
+                };
+                if (k, bg) != last {
+                    out.push_str(color(k));
+                    out.push_str(bg);
+                    last = (k, bg);
+                }
+                if c == '\t' || x < self.left || x + w > end {
+                    let visible = (x + w).min(end) - x.max(self.left);
+                    out.extend(std::iter::repeat_n(' ', visible));
+                } else {
+                    // Never send control characters from a file to the terminal.
+                    out.push(if c.is_control() { '?' } else { c });
+                }
+            }
+            x += w;
+        }
+        // After the text: extra cursors, a selected line break, the line highlight.
+        out.push_str("\x1b[0m");
+        let mut at = x.max(self.left);
+        while at < end {
+            let bg = if extra == Some(at) {
+                "\x1b[7m"
+            } else if at == x && selected(line.len()) {
+                SELECT_BG
+            } else {
+                base
+            };
+            if bg.is_empty() && extra.is_none_or(|e| e < at) {
+                break;
+            }
+            let _ = write!(out, "{bg} \x1b[0m");
+            at += 1;
+        }
+        next
+    }
+
     fn draw(&mut self) -> io::Result<()> {
-        let (rows, cols) = term::size();
-        let height = rows.saturating_sub(2).max(1);
-        let gutter = self.buf.lines.len().to_string().len() + 1;
-        // Width of the file panel, including its divider.
-        let side = if self.show_tree { (cols / 3).min(32) } else { 0 };
+        let (rows, cols, side, gutter) = self.update_layout();
+        let height = self.layout.2;
         let text_w = cols.saturating_sub(side + gutter).max(1);
-        if self.tree.selected < self.tree.top {
+        if self.tree.selected < self.tree.top && self.follow {
             self.tree.top = self.tree.selected;
         }
         self.tree.top = self.tree.top.max((self.tree.selected + 1).saturating_sub(height));
         let cx = screen_x(&self.buf.lines[self.cur.0], self.cur.1);
-        self.top = self.top.min(self.cur.0).max((self.cur.0 + 1).saturating_sub(height));
+        if self.follow {
+            self.top = self.top.min(self.cur.0).max((self.cur.0 + 1).saturating_sub(height));
+        }
         self.left = self.left.min(cx).max((cx + 2).saturating_sub(text_w));
 
         let mut state = State::default();
@@ -782,31 +886,7 @@ impl Editor {
             }
             let row = self.top + y;
             if let Some(line) = self.buf.lines.get(row) {
-                let _ = write!(out, "\x1b[90m{:>w$} \x1b[0m", row + 1, w = gutter - 1);
-                let (kinds, next) = syntax::highlight(self.lang, line, state);
-                state = next;
-                let (mut x, mut last) = (0, Kind::Normal);
-                for (&c, &k) in line.iter().zip(&kinds) {
-                    let w = width(c, x);
-                    if x >= self.left + text_w {
-                        break;
-                    }
-                    if x + w > self.left {
-                        if k != last {
-                            out.push_str(color(k));
-                            last = k;
-                        }
-                        if c == '\t' || x < self.left || x + w > self.left + text_w {
-                            let visible = (x + w).min(self.left + text_w) - x.max(self.left);
-                            out.extend(std::iter::repeat_n(' ', visible));
-                        } else {
-                            // Never send control characters from a file to the terminal.
-                            out.push(if c.is_control() { '?' } else { c });
-                        }
-                    }
-                    x += w;
-                }
-                out.push_str("\x1b[0m");
+                state = self.draw_line(&mut out, row, line, state, gutter, text_w);
             } else {
                 out.push_str("\x1b[90m~\x1b[0m");
             }
@@ -838,7 +918,7 @@ impl Editor {
         out.extend(bottom.chars().take(cols.saturating_sub(1)));
         out.push_str("\x1b[K");
         if self.menu.is_some() {
-            self.draw_menu(&mut out, self.cur.0 - self.top, side + gutter + cx - self.left, height, cols);
+            self.draw_menu(&mut out, self.cur.0.saturating_sub(self.top), side + gutter + cx - self.left, height, cols);
         }
         match &self.search {
             None if self.naming.is_some() || self.opening.is_some() => {
@@ -850,6 +930,7 @@ impl Editor {
                 let x = 7 + screen_x(&q.chars().collect::<Vec<_>>(), q.chars().count());
                 let _ = write!(out, "\x1b[{};{}H\x1b[?25h", rows, x.min(cols));
             }
+            None if self.cur.0 < self.top || self.cur.0 >= self.top + height => {}
             None => {
                 let _ = write!(out, "\x1b[{};{}H\x1b[?25h", self.cur.0 - self.top + 1, side + gutter + cx - self.left + 1);
             }

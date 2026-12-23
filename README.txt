@@ -71,6 +71,21 @@ CODE COMPLETION
     rust-analyzer needs a few seconds to read a project after you open it,
     and works best inside a Cargo project.
 
+SELECTING AND EDITING SEVERAL LINES
+    Shift+arrows / Home / End   select
+    Ctrl+A                      select all
+    Ctrl+C / Ctrl+X / Ctrl+V    copy, cut, paste (no selection: the line)
+    Tab / Shift+Tab             indent / unindent the selected lines
+    Ctrl+/                      comment or uncomment lines
+    Alt+Up / Alt+Down           add cursors; type, Backspace or Delete on
+                                all of them; Esc to finish
+
+MOUSE
+    Click to place the cursor, drag to select, click a line number to select
+    the line, wheel to scroll, click files and folders in the file panel.
+    For the terminal's own selection, hold Shift while dragging.
+    Windows Terminal or the VS Code terminal is needed.
+
 FILE PANEL
     Up / Down       move
     Enter / Right   open a file, or open and close a folder
@@ -110,6 +125,7 @@ CODE LAYOUT (src folder)
     syntax.rs   colouring for Rust and C
     build.rs    compiling and finding errors
     tree.rs     the file panel
+    editor/select.rs  selection, block editing and the mouse
     home.rs     the main folder and copying folders into it
     update.rs   checking for and installing new versions
     lsp.rs      talks to rust-analyzer and clangd
