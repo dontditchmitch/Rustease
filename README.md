@@ -1,0 +1,164 @@
+# Rustease
+
+A small, fast terminal text editor for Rust and C, for Windows and Linux.
+It uses no external libraries.
+
+## Features
+
+- Rust and C syntax colouring, line numbers and current-line highlight
+- Code completion through `rust-analyzer` and `clangd`
+- Build and run from the editor, jumping to the first error
+- File panel: create, move, rename and delete files and folders
+- Mouse support, selection, block editing and multiple cursors
+- Status bar clock and a built-in updater
+
+## Install
+
+Download the program for your system from the
+[Releases page](https://github.com/dontditchmitch/Rustease/releases), or build it
+yourself with [Rust](https://rustup.rs):
+
+```
+git clone https://github.com/dontditchmitch/Rustease.git
+cd Rustease
+cargo install --path .
+```
+
+To use it, run it from Windows Terminal or the VS Code terminal:
+
+```
+rustease                  open your main folder
+rustease hello.rs         open a file
+rustease C:\code\game     copy a folder into the main folder and open it
+```
+
+## Keys
+
+### Editing
+
+| Key | Action |
+|---|---|
+| Ctrl+S | Save |
+| Ctrl+Q | Quit (twice to discard unsaved changes) |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+F / Ctrl+G | Find / find next |
+| Ctrl+Space or Ctrl+N | Complete code |
+| Shift+arrows, Home, End | Select |
+| Ctrl+A | Select all |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (no selection: the line) |
+| Tab / Shift+Tab | Indent / unindent selected lines |
+| Ctrl+/ | Comment or uncomment lines |
+| Alt+Up / Alt+Down | Add cursors (Esc to finish) |
+
+### Building
+
+| Key | Action |
+|---|---|
+| F5 or Ctrl+B | Save all and build (does not run) |
+| F6 or Ctrl+R | Save all, build and run |
+| Ctrl+O | Show the last output again |
+
+### Other
+
+| Key | Action |
+|---|---|
+| Ctrl+E or F2 | Show or hide the file panel |
+| Ctrl+U | Install an update |
+
+### File panel
+
+| Key | Action |
+|---|---|
+| Up / Down | Move |
+| Enter or Right | Open a file, or open and close a folder |
+| Left | Close a folder, or jump to its parent |
+| Backspace | Show the folder above |
+| n / m | New file / new folder |
+| r | Move or rename |
+| d or Delete | Move to Trash (inside Trash: delete for good) |
+| o | Open a folder by path |
+| h | Go to the main folder |
+| Esc | Back to the editor |
+
+### Mouse
+
+Click to place the cursor, drag to select, click a line number to select the
+line, and scroll with the wheel. Files and folders in the panel can be clicked.
+Hold Shift while dragging to use the terminal's own selection.
+
+## Main folder
+
+Everything you make lives in `RusteaseProjects` in your user folder. Set
+`RUSTEASE_HOME` to use a different place.
+
+- Opening a folder from elsewhere **copies** it in. The original is not changed.
+- Cargo's `target` folder is not copied, and an existing copy is never overwritten.
+- Opening a single existing file edits it where it is.
+
+## Building your code
+
+| File | Command used |
+|---|---|
+| Rust in a Cargo project | `cargo build` / `cargo run` |
+| Single Rust file | `rustc` |
+| C file | `gcc -Wall -Wextra -g` |
+
+C builds need `gcc` on your PATH. Only the open `.c` file is compiled.
+
+## Code completion
+
+Install the language servers for completion that understands your code:
+
+- Rust: `rustup component add rust-analyzer`
+- C: `clangd` (from MSYS2 or the LLVM installer), on your PATH
+
+Without them you get keywords and words from your open files.
+
+## Updates
+
+Rustease checks for a newer release when it starts and tells you on the bottom
+line. Nothing is installed until you press Ctrl+U; restart afterwards.
+
+- `rustease --update` updates without opening the editor.
+- `rustease --version` shows the version.
+- Set `RUSTEASE_NO_UPDATE_CHECK` to turn off the startup check.
+
+Updating needs `curl`, which is included with Windows 10 and 11.
+
+## Source layout
+
+```
+src/
+  main.rs          starts the program
+  update.rs        checks for and installs new versions
+  editor/          the editor itself
+    mod.rs         state, keys, cursor and search
+    draw.rs        painting the screen
+    panel.rs       file panel keys and prompts
+    files.rs       move, rename and delete
+    select.rs      selection, block editing and mouse
+    completion.rs  completion menu handling
+    run.rs         main loop, build and update
+  text/            buffer (undo, load, save) and syntax colouring
+  terminal/        input decoding, plus Linux and Windows code
+  project/         main folder, file tree and compiling
+  assist/          language server client, JSON and word completion
+```
+
+## Development
+
+```
+cargo test
+cargo clippy
+```
+
+GitHub builds and tests every push on Windows and Linux.
+
+To publish a release, change `version` in `Cargo.toml`, run `cargo build`,
+commit and push. Then create a release on GitHub with a matching tag, such as
+`v0.6.0`. The programs are built and attached automatically.
+
+## Limits
+
+- Undo goes back one keystroke at a time.
+- C projects with several `.c` files are not built yet.

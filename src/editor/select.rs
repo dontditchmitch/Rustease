@@ -3,10 +3,10 @@
 use std::io::Write as _;
 
 use super::{col_at, screen_x, width, Editor, TAB};
-use crate::buffer::{Line, Pos};
-use crate::input::{Key, Mouse};
-use crate::syntax::Lang;
-use crate::term;
+use crate::text::buffer::{Line, Pos};
+use crate::terminal::input::{Key, Mouse};
+use crate::text::syntax::Lang;
+use crate::terminal;
 
 fn to_lines(text: &str) -> Vec<Line> {
     text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(|l| l.chars().collect()).collect()
@@ -341,7 +341,7 @@ impl Editor {
     }
 
     pub(super) fn update_layout(&mut self) -> (usize, usize, usize, usize) {
-        let (rows, cols) = term::size();
+        let (rows, cols) = terminal::size();
         let height = rows.saturating_sub(2).max(1);
         let gutter = self.buf.lines.len().to_string().len() + 1;
         // Width of the file panel, including its divider.
@@ -357,7 +357,7 @@ mod tests {
 
     fn editor(text: &str) -> Editor {
         let mut e = Editor::blank(std::env::temp_dir(), false);
-        e.buf = crate::buffer::Buffer::from_text(text);
+        e.buf = crate::text::buffer::Buffer::from_text(text);
         e.path = "t.rs".into();
         e.lang = Lang::Rust;
         e

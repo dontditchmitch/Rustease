@@ -1,14 +1,8 @@
-mod buffer;
-mod build;
-mod complete;
+mod assist;
 mod editor;
-mod home;
-mod input;
-mod json;
-mod lsp;
-mod syntax;
-mod term;
-mod tree;
+mod project;
+mod terminal;
+mod text;
 mod update;
 
 fn main() {

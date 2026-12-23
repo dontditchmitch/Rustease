@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver};
 
-use crate::json::{self, Value};
+use crate::assist::json::{self, Value};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

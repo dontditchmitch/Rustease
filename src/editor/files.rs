@@ -5,10 +5,10 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use super::{short, Editor, Parked};
-use crate::buffer::Buffer;
-use crate::input::Key;
-use crate::lsp::Servers;
-use crate::syntax::{self, Lang};
+use crate::text::buffer::Buffer;
+use crate::terminal::input::Key;
+use crate::assist::lsp::Servers;
+use crate::text::syntax::{self, Lang};
 
 const TRASH: &str = "Trash";
 

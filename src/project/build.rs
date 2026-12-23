@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::syntax::Lang;
+use crate::text::syntax::Lang;
 
 pub struct Job {
     pub command: Command,

@@ -7,8 +7,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use crate::json::{self, quote, Value};
-use crate::syntax::Lang;
+use crate::assist::json::{self, quote, Value};
+use crate::text::syntax::Lang;
 
 pub struct Item {
     pub label: String,

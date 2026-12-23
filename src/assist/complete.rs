@@ -2,9 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::buffer::Line;
-use crate::lsp::Item;
-use crate::syntax::{self, Lang};
+use crate::text::buffer::Line;
+use crate::assist::lsp::Item;
+use crate::text::syntax::{self, Lang};
 
 pub fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
