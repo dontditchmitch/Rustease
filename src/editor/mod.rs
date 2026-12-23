@@ -21,6 +21,7 @@ use crate::terminal;
 mod completion;
 mod draw;
 mod files;
+mod libraries;
 mod panel;
 mod run;
 mod select;
@@ -68,7 +69,8 @@ pub struct Editor {
     update: Option<Release>, // a newer version that can be installed
     naming: Option<Naming>, // Some while asking for a new file or folder name
     opening: Option<String>, // Some while asking which folder to open
-    asking: Option<files::Ask>, // Some while asking about a move or delete
+    asking: Option<files::Ask>, // Some while a question is on the bottom line
+    pending: Option<libraries::CargoJob>,
     home: PathBuf,           // the main folder; the file panel stays inside it
     lang: Lang,
     cur: Pos,
@@ -161,6 +163,7 @@ impl Editor {
             naming: None,
             opening: None,
             asking: None,
+            pending: None,
             cur: (0, 0),
             want_x: 0,
             top: 0,
@@ -304,6 +307,9 @@ impl Editor {
         if key == Key::Ctrl('u') {
             return self.install_update();
         }
+        if key == Key::Ctrl('k') {
+            return self.ask_library();
+        }
         if matches!(key, Key::F2 | Key::Ctrl('e')) {
             return self.toggle_tree();
         }
@@ -343,6 +349,7 @@ impl Editor {
             }
             Key::Ctrl('f') => self.search = Some(String::new()),
             Key::Ctrl('g') => self.find(true),
+            Key::Ctrl('k') => self.ask_library(),
             Key::Complete => self.open_menu(),
             Key::Char(c) => {
                 let p = self.buf.insert(self.cur, &c.to_string());

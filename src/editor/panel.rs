@@ -11,7 +11,7 @@ impl Editor {
             self.tree.refresh();
             self.show_tree = true;
             self.in_tree = true;
-            self.message = "n file  m folder  r move/rename  d delete  o open folder  h main folder".into();
+            self.message = "n file  m folder  c Cargo project  r move  d delete  o open  h home".into();
         }
     }
 
@@ -28,6 +28,7 @@ impl Editor {
             Key::Backspace if self.tree.root != self.home => self.tree.go_up(),
             Key::Char('o') => self.opening = Some(String::new()),
             Key::Char('r') => self.ask_move(),
+            Key::Char('c') => self.ask_project(),
             Key::Char('d') | Key::Delete => self.ask_delete(),
             Key::Char('h') => self.tree = Tree::new(self.home.clone()),
             Key::Char(c @ ('n' | 'm')) => {

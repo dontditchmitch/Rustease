@@ -15,6 +15,9 @@ const TRASH: &str = "Trash";
 pub(super) enum Ask {
     Move { from: PathBuf, to: String }, // `to` is relative to the main folder
     Delete(PathBuf),
+    Project { dir: PathBuf, text: String },        // name of a new Cargo project
+    Library { dir: PathBuf, c: bool, text: String }, // "add x" or "remove x"
+    AddCrate { dir: PathBuf, name: String },       // offered after a failed build
 }
 
 /// Move or rename. A destination that is an existing folder means "into it".
@@ -85,9 +88,25 @@ fn moved(to: &Path, rest: &Path) -> PathBuf {
     }
 }
 
+/// Editing a one-line answer.
+fn type_into(text: &mut String, key: Key) {
+    match key {
+        Key::Backspace => {
+            text.pop();
+        }
+        Key::Char(c) => text.push(c),
+        Key::Paste(s) => text.extend(s.chars().filter(|c| !c.is_control())),
+        _ => {}
+    }
+}
+
 impl Ask {
     pub(super) fn prompt(&self, home: &Path, unsaved: bool) -> String {
         match self {
+            Ask::Project { text, .. } => format!("New Cargo project name (--lib for a library): {text}"),
+            Ask::Library { c: false, text, .. } => format!("Cargo: {text}"),
+            Ask::Library { text, .. } => format!("C library: {text}"),
+            Ask::AddCrate { name, .. } => format!("Download and add the library `{name}` from crates.io? (y/n)"),
             Ask::Move { from, to } => format!("Move/rename {} to: {to}", short(from, home).display()),
             Ask::Delete(path) => {
                 let name = short(path, home).display();
@@ -123,6 +142,29 @@ impl Editor {
     pub(super) fn handle_asking(&mut self, key: Key) {
         let Some(ask) = self.asking.take() else { return };
         match ask {
+            Ask::Project { dir, mut text } => match key {
+                Key::Esc => {}
+                Key::Enter => self.new_project(dir, &text),
+                key => {
+                    type_into(&mut text, key);
+                    self.asking = Some(Ask::Project { dir, text });
+                }
+            },
+            Ask::Library { dir, c, mut text } => match key {
+                Key::Esc => {}
+                Key::Enter => self.library_command(dir, c, &text),
+                key => {
+                    type_into(&mut text, key);
+                    self.asking = Some(Ask::Library { dir, c, text });
+                }
+            },
+            Ask::AddCrate { dir, name } => {
+                if matches!(key, Key::Char('y' | 'Y')) {
+                    self.library_command(dir, false, &format!("add {name}"));
+                } else {
+                    self.message = "Nothing added".into();
+                }
+            }
             Ask::Delete(path) => {
                 if matches!(key, Key::Char('y' | 'Y')) {
                     self.delete(&path);
@@ -134,12 +176,7 @@ impl Editor {
                 match key {
                     Key::Esc => return,
                     Key::Enter => return self.rename(&from, &to),
-                    Key::Backspace => {
-                        to.pop();
-                    }
-                    Key::Char(c) => to.push(c),
-                    Key::Paste(s) => to.extend(s.chars().filter(|c| !c.is_control())),
-                    _ => {}
+                    key => type_into(&mut to, key),
                 }
                 self.asking = Some(Ask::Move { from, to });
             }

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::project::libs;
 use crate::text::syntax::Lang;
 
 pub struct Job {
@@ -31,7 +32,12 @@ pub fn job(lang: Lang, file: &Path, run: bool) -> Option<Job> {
                 single("rustc", &["--error-format=short"], &full)
             }
         }
-        Lang::C => single("gcc", &["-Wall", "-Wextra", "-g"], &full),
+        Lang::C => {
+            let mut job = single("gcc", &["-Wall", "-Wextra", "-g"], &full)?;
+            // Libraries go after the source file, or the linker ignores them.
+            job.command.args(libs::c_flags(&full));
+            Some(job)
+        }
         Lang::Plain => None,
     }
 }

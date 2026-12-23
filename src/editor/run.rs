@@ -1,6 +1,8 @@
 //! The main loop, building and updating.
 
+use super::files::Ask;
 use super::*;
+use crate::project::libs;
 
 impl Editor {
     pub fn run(&mut self) -> io::Result<()> {
@@ -29,6 +31,13 @@ impl Editor {
                         self.draw()?;
                     }
                     _ => self.handle(key),
+                }
+                if let Some(job) = self.pending.take() {
+                    drop(raw);
+                    self.run_cargo(job);
+                    io::stdin().read_line(&mut String::new())?;
+                    raw = terminal::RawMode::new()?;
+                    self.draw()?;
                 }
                 if self.done {
                     break;
@@ -105,6 +114,15 @@ impl Editor {
                     }
                 } else {
                     self.message = if status.success() { "Finished OK".into() } else { format!("Failed: {status}") };
+                }
+                if !status.success() {
+                    if cargo {
+                        if let Some(name) = libs::missing_crate(&errors, &job.dir) {
+                            self.asking = Some(Ask::AddCrate { dir: job.dir.clone(), name });
+                        }
+                    } else if libs::not_installed(&errors) {
+                        self.message = "A C library is not installed on this computer".into();
+                    }
                 }
                 if run && !cargo && status.success() {
                     println!("----- program output -----");

@@ -64,6 +64,7 @@ rustease C:\code\game     copy a folder into the main folder and open it
 |---|---|
 | Ctrl+E or F2 | Show or hide the file panel |
 | Ctrl+U | Install an update |
+| Ctrl+K | Add or remove a library |
 
 ### File panel
 
@@ -74,6 +75,7 @@ rustease C:\code\game     copy a folder into the main folder and open it
 | Left | Close a folder, or jump to its parent |
 | Backspace | Show the folder above |
 | n / m | New file / new folder |
+| c | New Cargo project (`--lib` for a library) |
 | r | Move or rename |
 | d or Delete | Move to Trash (inside Trash: delete for good) |
 | o | Open a folder by path |
@@ -104,6 +106,21 @@ Everything you make lives in `RusteaseProjects` in your user folder. Set
 | C file | `gcc -Wall -Wextra -g` |
 
 C builds need `gcc` on your PATH. Only the open `.c` file is compiled.
+
+## Libraries
+
+Press Ctrl+K, type `add NAME` or `remove NAME`, and press Enter.
+
+**Rust** (inside a Cargo project) runs `cargo add` or `cargo remove`, so
+options such as `add serde --features derive` work. If a build fails because a
+library is missing, Rustease offers to add it. Check the name before you say
+yes: it downloads code from crates.io.
+
+**C** libraries are linked automatically for common headers such as `math.h`,
+`pthread.h`, `sqlite3.h` and `curl/curl.h`. Others you add are remembered in
+`rustease-libs.txt` beside your `.c` files (`pkg-config` is used when it is
+available). Rustease does not install C libraries; install them with your
+system's package manager, such as MSYS2 on Windows.
 
 ## Code completion
 
@@ -138,6 +155,7 @@ src/
     files.rs       move, rename and delete
     select.rs      selection, block editing and mouse
     completion.rs  completion menu handling
+    libraries.rs   new projects and libraries
     run.rs         main loop, build and update
   text/            buffer (undo, load, save) and syntax colouring
   terminal/        input decoding, plus Linux and Windows code
