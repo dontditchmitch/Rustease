@@ -83,7 +83,12 @@ impl Tree {
             fs::create_dir_all(path.parent().unwrap_or(dir))?;
             fs::File::create_new(&path)?;
         }
-        // Open the folders leading to it and select it.
+        self.reveal(&path);
+        Ok(path)
+    }
+
+    /// Open the folders leading to an item and select it.
+    pub fn reveal(&mut self, path: &Path) {
         for parent in path.ancestors().skip(1).take_while(|p| *p != self.root) {
             self.open.insert(parent.to_path_buf());
         }
@@ -91,7 +96,6 @@ impl Tree {
         if let Some(i) = self.rows.iter().position(|e| e.path == path) {
             self.selected = i;
         }
-        Ok(path)
     }
 
     pub fn is_open(&self, path: &Path) -> bool {

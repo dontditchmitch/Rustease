@@ -14,6 +14,7 @@ use crate::tree::Tree;
 use crate::update::{self, Release};
 use crate::{build, home, term};
 
+mod files;
 mod select;
 
 const TAB: usize = 4;
@@ -61,6 +62,7 @@ pub struct Editor {
     update: Option<Release>, // a newer version that can be installed
     naming: Option<Naming>, // Some while asking for a new file or folder name
     opening: Option<String>, // Some while asking which folder to open
+    asking: Option<files::Ask>, // Some while asking about a move or delete
     home: PathBuf,           // the main folder; the file panel stays inside it
     lang: Lang,
     cur: Pos,
@@ -152,6 +154,7 @@ impl Editor {
             update: None,
             naming: None,
             opening: None,
+            asking: None,
             cur: (0, 0),
             want_x: 0,
             top: 0,
@@ -349,7 +352,7 @@ impl Editor {
             self.tree.refresh();
             self.show_tree = true;
             self.in_tree = true;
-            self.message = "n file  m folder  o open folder  h main folder  Esc editor".into();
+            self.message = "n file  m folder  r move/rename  d delete  o open folder  h main folder".into();
         }
     }
 
@@ -425,6 +428,8 @@ impl Editor {
             Key::Left => self.tree.collapse(),
             Key::Backspace if self.tree.root != self.home => self.tree.go_up(),
             Key::Char('o') => self.opening = Some(String::new()),
+            Key::Char('r') => self.ask_move(),
+            Key::Char('d') | Key::Delete => self.ask_delete(),
             Key::Char('h') => self.tree = Tree::new(self.home.clone()),
             Key::Char(c @ ('n' | 'm')) => {
                 self.naming = Some(Naming { dir: self.tree.target_dir(), folder: c == 'm', name: String::new() });
@@ -452,14 +457,14 @@ impl Editor {
             }
             for key in parser.feed(&term::read_input()?) {
                 match key {
-                    Key::Ctrl('o') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() => {
+                    Key::Ctrl('o') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
                         drop(raw); // the normal screen still holds the last output
                         println!("\nPress Enter to return to the editor.");
                         io::stdin().read_line(&mut String::new())?;
                         raw = term::RawMode::new()?;
                         self.draw()?;
                     }
-                    Key::F5 | Key::Ctrl('b') | Key::F6 | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() => {
+                    Key::F5 | Key::Ctrl('b') | Key::F6 | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
                         let run = matches!(key, Key::F6 | Key::Ctrl('r'));
                         drop(raw); // give the normal screen to the compiler
                         self.build(run);
@@ -545,6 +550,9 @@ impl Editor {
             return self.handle_mouse(m);
         }
         self.follow = true;
+        if self.asking.is_some() {
+            return self.handle_asking(key);
+        }
         if self.opening.is_some() {
             return self.handle_opening(key);
         }
@@ -910,6 +918,10 @@ impl Editor {
         let clock: String = clock.chars().take(cols).collect();
         let _ = write!(out, "\x1b[7m{status:<room$}{clock}\x1b[0m\r\n");
         let bottom = match (&self.naming, &self.opening, &self.search) {
+            _ if self.asking.is_some() => {
+                let ask = self.asking.as_ref().unwrap();
+                ask.prompt(&self.home, self.has_unsaved_in(ask))
+            }
             (Some(n), _, _) => n.prompt(&self.home),
             (_, Some(typed), _) => format!("Open folder: {typed}"),
             (_, _, Some(q)) => format!("Find: {q}"),
@@ -921,7 +933,7 @@ impl Editor {
             self.draw_menu(&mut out, self.cur.0.saturating_sub(self.top), side + gutter + cx - self.left, height, cols);
         }
         match &self.search {
-            None if self.naming.is_some() || self.opening.is_some() => {
+            None if self.naming.is_some() || self.opening.is_some() || self.asking.is_some() => {
                 let x = screen_x(&bottom.chars().collect::<Vec<_>>(), bottom.chars().count()) + 1;
                 let _ = write!(out, "\x1b[{};{}H\x1b[?25h", rows, x.min(cols));
             }

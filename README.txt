@@ -91,6 +91,10 @@ FILE PANEL
     Enter / Right   open a file, or open and close a folder
     Left            close a folder, or jump to its parent
     Backspace       show the folder above (stops at the main folder)
+    r               move or rename: edit the path and press Enter.
+                    Naming an existing folder moves the item into it.
+    d or Delete     move to the Trash folder (asks first). Deleting
+                    something inside Trash removes it for good.
     o               open a folder (type or paste its path)
     h               go to the main folder
     n               new file
@@ -125,6 +129,7 @@ CODE LAYOUT (src folder)
     syntax.rs   colouring for Rust and C
     build.rs    compiling and finding errors
     tree.rs     the file panel
+    editor/files.rs   moving, renaming and deleting
     editor/select.rs  selection, block editing and the mouse
     home.rs     the main folder and copying folders into it
     update.rs   checking for and installing new versions

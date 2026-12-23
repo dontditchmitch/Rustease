@@ -284,7 +284,7 @@ impl Editor {
     }
 
     pub(super) fn handle_mouse(&mut self, m: Mouse) {
-        if self.naming.is_some() || self.opening.is_some() || self.search.is_some() {
+        if self.naming.is_some() || self.opening.is_some() || self.asking.is_some() || self.search.is_some() {
             return;
         }
         let (side, gutter, height) = self.layout;
