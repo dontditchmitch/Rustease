@@ -59,6 +59,20 @@ mod tests {
 
     /// Runs on Windows and Linux in the GitHub build.
     #[test]
+    fn reads_line_and_message() {
+        let dir = std::env::temp_dir().join(format!("rustease-err-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.c"), "").unwrap();
+        let out = "a.c: In function 'main':\na.c:4:12: error: 'oops' undeclared\na.c:9:1: warning: x\n\
+                   a.c:7:2: error[E0425]: cannot find value `y`\n";
+        let found = errors(out, &dir);
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].row, found[0].col, found[0].text.as_str()), (3, 11, "'oops' undeclared"));
+        assert_eq!(found[1].text, "cannot find value `y`");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn single_rust_file_builds_and_runs() {
         let dir = std::env::temp_dir().join(format!("rustease run {}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -72,15 +86,28 @@ mod tests {
     }
 }
 
-/// Finds "path:line:col: error..." (the format of gcc and cargo's short messages).
-/// Returns the file, and the zero-based row and column.
-pub fn first_error(output: &str, dir: &Path) -> Option<(PathBuf, usize, usize)> {
-    output.lines().find_map(|l| {
+/// One compiler error. `row` and `col` count from zero.
+#[derive(Debug, PartialEq)]
+pub struct Problem {
+    pub file: PathBuf,
+    pub row: usize,
+    pub col: usize,
+    pub text: String,
+}
+
+/// Finds every "path:line:col: error: text" line (the format of gcc and of
+/// cargo's short messages).
+pub fn errors(output: &str, dir: &Path) -> Vec<Problem> {
+    let parse = |l: &str| {
         let end = l.find(": error").or_else(|| l.find(": fatal error"))?;
         let mut parts = l[..end].rsplitn(3, ':');
         let col: usize = parts.next()?.parse().ok()?;
         let row: usize = parts.next()?.parse().ok()?;
-        let path = dir.join(parts.next()?);
-        path.is_file().then(|| (path, row.saturating_sub(1), col.saturating_sub(1)))
-    })
+        let file = dir.join(parts.next()?);
+        // Skip past "error:" or "error[E0425]:" to the explanation.
+        let text = l[end + 2..].split_once(": ").map_or(&l[end + 2..], |p| p.1);
+        let text = text.chars().filter(|c| !c.is_control()).collect();
+        file.is_file().then(|| Problem { file, row: row.saturating_sub(1), col: col.saturating_sub(1), text })
+    };
+    output.lines().filter_map(parse).collect()
 }

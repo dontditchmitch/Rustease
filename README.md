@@ -57,6 +57,10 @@ rustease C:\code\game     copy a folder into the main folder and open it
 | F5 or Ctrl+B | Save all and build (does not run) |
 | F6 or Ctrl+R | Save all, build and run |
 | Ctrl+O | Show the last output again |
+| F8 | Go to the next error |
+
+After a failed build, Rustease jumps to the first error and shows its line and
+message at the bottom. Error lines have red line numbers until the next build.
 
 ### Other
 

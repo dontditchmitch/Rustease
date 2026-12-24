@@ -5,6 +5,26 @@ use super::*;
 use crate::project::libs;
 
 impl Editor {
+    /// Go to an error from the last build and say where it is.
+    pub(super) fn show_error(&mut self, index: usize) {
+        if self.errors.is_empty() {
+            self.message = "No errors from the last build".into();
+            return;
+        }
+        self.error_at = index % self.errors.len();
+        let e = &self.errors[self.error_at];
+        let (file, row, col, text) = (e.file.clone(), e.row, e.col, e.text.clone());
+        if !self.switch_to(&file) {
+            return;
+        }
+        self.set_cursor((row, col));
+        self.in_tree = false;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let count = self.errors.len();
+        let next = if count > 1 { "  (F8: next)" } else { "" };
+        self.message = format!("Error {}/{count}, {name} line {}: {text}{next}", self.error_at + 1, row + 1);
+    }
+
     pub fn run(&mut self) -> io::Result<()> {
         let mut raw = terminal::RawMode::new()?;
         let mut parser = Parser::default();
@@ -103,17 +123,13 @@ impl Editor {
             });
         match result {
             Ok((status, errors)) => {
-                let error = build::first_error(&errors, &job.dir);
                 // The exe path below must be worked out from the file that was built.
                 let built = self.path.clone();
-                if let Some((file, row, col)) = error {
-                    if self.switch_to(&file) {
-                        self.set_cursor((row, col));
-                        self.in_tree = false;
-                        self.message = "Jumped to the first error".into();
-                    }
-                } else {
+                self.errors = build::errors(&errors, &job.dir);
+                if self.errors.is_empty() {
                     self.message = if status.success() { "Finished OK".into() } else { format!("Failed: {status}") };
+                } else {
+                    self.show_error(0);
                 }
                 if !status.success() {
                     if cargo {

@@ -14,7 +14,7 @@ use crate::terminal::input::{Key, Parser};
 use crate::text::syntax::{self, Kind, Lang, State};
 use crate::project::tree::Tree;
 use crate::update::{self, Release};
-use crate::project::build;
+use crate::project::build::{self, Problem};
 use crate::project::home;
 use crate::terminal;
 
@@ -71,6 +71,8 @@ pub struct Editor {
     opening: Option<String>, // Some while asking which folder to open
     asking: Option<files::Ask>, // Some while a question is on the bottom line
     pending: Option<libraries::CargoJob>,
+    errors: Vec<Problem>, // from the last build
+    error_at: usize,      // which one is being shown
     home: PathBuf,           // the main folder; the file panel stays inside it
     lang: Lang,
     cur: Pos,
@@ -164,6 +166,8 @@ impl Editor {
             opening: None,
             asking: None,
             pending: None,
+            errors: Vec::new(),
+            error_at: 0,
             cur: (0, 0),
             want_x: 0,
             top: 0,
@@ -310,6 +314,9 @@ impl Editor {
         if key == Key::Ctrl('k') {
             return self.ask_library();
         }
+        if key == Key::F8 {
+            return self.show_error(self.error_at + 1);
+        }
         if matches!(key, Key::F2 | Key::Ctrl('e')) {
             return self.toggle_tree();
         }
@@ -350,6 +357,7 @@ impl Editor {
             Key::Ctrl('f') => self.search = Some(String::new()),
             Key::Ctrl('g') => self.find(true),
             Key::Ctrl('k') => self.ask_library(),
+            Key::F8 => self.show_error(self.error_at + 1),
             Key::Complete => self.open_menu(),
             Key::Char(c) => {
                 let p = self.buf.insert(self.cur, &c.to_string());

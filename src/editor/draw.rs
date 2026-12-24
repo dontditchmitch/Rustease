@@ -112,7 +112,13 @@ impl Editor {
             .filter(|&(first, _)| row != self.cur.0 && row >= first.min(self.cur.0) && row <= first.max(self.cur.0))
             .map(|c| c.1);
         let base = if current && selection.is_none() { LINE_BG } else { "" };
-        let number = if current { "\x1b[1;37m" } else { "\x1b[90m" };
+        // Lines the last build complained about get a red number.
+        let failed = self.errors.iter().any(|e| e.row == row && same_file(&e.file, &self.path));
+        let number = match (failed, current) {
+            (true, _) => "\x1b[1;97;41m",
+            (false, true) => "\x1b[1;37m",
+            (false, false) => "\x1b[90m",
+        };
         let _ = write!(out, "{base}{number}{:>w$} \x1b[0m{base}", row + 1, w = gutter - 1);
 
         let (kinds, next) = syntax::highlight(self.lang, line, state);

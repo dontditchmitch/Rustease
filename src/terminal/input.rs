@@ -36,6 +36,7 @@ pub enum Key {
     F2,
     F5,
     F6,
+    F8,
     Complete,
 }
 
@@ -153,6 +154,7 @@ fn decode(seq: &str) -> Option<Key> {
         "Q" | "12~" => Key::F2,
         "15~" => Key::F5,
         "17~" => Key::F6,
+        "19~" => Key::F8,
         "Z" => Key::BackTab,
         _ => return None,
     })
