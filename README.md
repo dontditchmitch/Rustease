@@ -16,6 +16,12 @@ The full user guide and development overview is in [GUIDE.txt](GUIDE.txt).
 
 ## Install
 
+On Linux (64-bit Intel or AMD), this installs the latest release for your user:
+
+```
+wget -qO- https://raw.githubusercontent.com/dontditchmitch/Rustease/main/install.sh | sh
+```
+
 Download the program for your system from the
 [Releases page](https://github.com/dontditchmitch/Rustease/releases), or build it
 yourself with [Rust](https://rustup.rs):
