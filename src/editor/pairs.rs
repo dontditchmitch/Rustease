@@ -52,7 +52,7 @@ impl Editor {
             '\'' => room && self.lang == Lang::C && !prev.is_some_and(|p| is_word(p) || p == '\\' || p == '\''),
             _ => false,
         };
-        let text: String = match closer(c).filter(|_| wanted) {
+        let text: String = match closer(c).filter(|_| wanted && self.config.auto_pairs) {
             Some(close) => [c, close].iter().collect(),
             None => c.to_string(),
         };

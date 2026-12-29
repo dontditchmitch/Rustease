@@ -42,6 +42,11 @@ impl Drop for RawMode {
 
 pub use sys::{read_input, size, wait_input};
 
+/// Local hour (0-23) and minute.
+pub fn time() -> (u32, u32) {
+    sys::local_time()
+}
+
 /// Local time such as "4:05 PM".
 pub fn clock() -> String {
     let (hour, minute) = sys::local_time();

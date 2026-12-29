@@ -33,11 +33,7 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
-    F2,
-    F4,
-    F5,
-    F6,
-    F8,
+    F(u8),
     Complete,
 }
 
@@ -103,7 +99,7 @@ impl Parser {
                 '\r' | '\n' => Key::Enter,
                 '\t' => Key::Tab,
                 '\x1f' => Key::Comment, // Ctrl+/
-                '\0' | '\x0e' => Key::Complete, // Ctrl+Space or Ctrl+N
+                '\0' => Key::Complete, // Ctrl+Space
                 '\x7f' | '\x08' => Key::Backspace,
                 c if (c as u32) < 32 => Key::Ctrl((c as u8 + b'a' - 1) as char),
                 c => Key::Char(c),
@@ -152,11 +148,18 @@ fn decode(seq: &str) -> Option<Key> {
         "3~" => Key::Delete,
         "5~" => Key::PageUp,
         "6~" => Key::PageDown,
-        "Q" | "12~" => Key::F2,
-        "S" | "14~" => Key::F4,
-        "15~" => Key::F5,
-        "17~" => Key::F6,
-        "19~" => Key::F8,
+        "P" | "11~" => Key::F(1),
+        "Q" | "12~" => Key::F(2),
+        "R" | "13~" => Key::F(3),
+        "S" | "14~" => Key::F(4),
+        "15~" => Key::F(5),
+        "17~" => Key::F(6),
+        "18~" => Key::F(7),
+        "19~" => Key::F(8),
+        "20~" => Key::F(9),
+        "21~" => Key::F(10),
+        "23~" => Key::F(11),
+        "24~" => Key::F(12),
         "Z" => Key::BackTab,
         _ => return None,
     })

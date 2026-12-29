@@ -44,6 +44,7 @@ rustease C:\code\game     copy a folder into the main folder and open it
 | Ctrl+F / Ctrl+G | Find / find next |
 | Ctrl+Space or Ctrl+N | Complete code |
 | F4 | Show which language servers were found |
+| F9 | Open the settings file |
 | Shift+arrows, Home, End | Select |
 | Ctrl+A | Select all |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (no selection: the line) |
@@ -96,6 +97,32 @@ message at the bottom. Error lines have red line numbers until the next build.
 Click to place the cursor, drag to select, click a line number to select the
 line, and scroll with the wheel. Files and folders in the panel can be clicked.
 Hold Shift while dragging to use the terminal's own selection.
+
+## Settings
+
+Press **F9** to open `rustease.toml` in your main folder (`rustease --config`
+prints where it is). Every setting is listed there, commented out. Remove the
+`#`, change the value and save; it applies at once.
+
+```
+[editor]
+tab_width = 2
+clock = 24
+
+[build]
+c_flags = "-Wall -g -std=c17"
+
+[colors]
+keyword = "#ff8800"
+
+[keys]
+save = "ctrl+w"
+build = "f7"
+```
+
+Mistakes are reported on the bottom line and ignored. The single-letter keys in
+the file panel and the arrow, Enter, Tab and Esc keys cannot be changed. The key
+tables above show the defaults.
 
 ## Main folder
 
@@ -164,6 +191,7 @@ Updating needs `curl`, which is included with Windows 10 and 11.
 ```
 src/
   main.rs          starts the program
+  config.rs        the settings file
   update.rs        checks for and installs new versions
   editor/          the editor itself
     mod.rs         state, keys, cursor and search

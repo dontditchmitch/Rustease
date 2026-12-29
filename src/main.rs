@@ -1,4 +1,5 @@
 mod assist;
+mod config;
 mod editor;
 mod project;
 mod terminal;
@@ -11,6 +12,7 @@ fn main() {
     match path.as_ref().and_then(|p| p.to_str()) {
         Some("--version") => return println!("rustease {}", update::VERSION),
         Some("--update") => return update_now(),
+        Some("--config") => return show_config(),
         Some("--tools") => return println!("{}", assist::tools::report()),
         _ => {}
     }
@@ -33,5 +35,12 @@ fn update_now() {
             eprintln!("Update failed: {e}");
             std::process::exit(1);
         }
+    }
+}
+
+fn show_config() {
+    match project::home::dir().and_then(|home| config::Config::create(&home)) {
+        Ok(path) => println!("{}", path.display()),
+        Err(e) => eprintln!("rustease: {e}"),
     }
 }

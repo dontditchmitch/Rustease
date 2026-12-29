@@ -102,7 +102,7 @@ impl Editor {
         let member = before(0) == Some('.') || matches!((before(1), before(0)), (Some(':'), Some(':')) | (Some('-'), Some('>')));
         let long_enough = typed.chars().count() >= 2 && !typed.starts_with(|c: char| c.is_ascii_digit());
         self.want = None;
-        if !manual && (self.lang == Lang::Plain || !(member || long_enough)) {
+        if !manual && (!self.config.auto_complete || self.lang == Lang::Plain || !(member || long_enough)) {
             return;
         }
         let utf16 = line[..col].iter().map(|c| c.len_utf16()).sum();

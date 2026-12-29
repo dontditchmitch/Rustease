@@ -34,7 +34,9 @@ impl Editor {
             if !self.wait_for_input()? {
                 continue; // something on screen changed: draw it
             }
-            for key in parser.feed(&terminal::read_input()?) {
+            for pressed in parser.feed(&terminal::read_input()?) {
+                // Apply the key bindings from the settings file.
+                let Some(key) = self.config.translate(pressed) else { continue };
                 match key {
                     Key::Ctrl('o') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
                         drop(raw); // the normal screen still holds the last output
@@ -43,8 +45,8 @@ impl Editor {
                         raw = terminal::RawMode::new()?;
                         self.draw()?;
                     }
-                    Key::F5 | Key::Ctrl('b') | Key::F6 | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
-                        let run = matches!(key, Key::F6 | Key::Ctrl('r'));
+                    Key::F(5) | Key::Ctrl('b') | Key::F(6) | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
+                        let run = matches!(key, Key::F(6) | Key::Ctrl('r'));
                         drop(raw); // give the normal screen to the compiler
                         self.build(run);
                         io::stdin().read_line(&mut String::new())?; // "press Enter"
@@ -70,7 +72,7 @@ impl Editor {
 
     /// Wait for a key, giving up when the screen needs redrawing anyway.
     pub(super) fn wait_for_input(&mut self) -> io::Result<bool> {
-        let seen = (terminal::clock(), terminal::size());
+        let seen = (self.clock_text(), terminal::size());
         loop {
             // Look more often while a suggestion is on its way.
             if terminal::wait_input(if self.want.is_some() { 20 } else { 200 })? {
@@ -84,7 +86,7 @@ impl Editor {
                 self.update = Some(release);
                 return Ok(false);
             }
-            if (terminal::clock(), terminal::size()) != seen {
+            if (self.clock_text(), terminal::size()) != seen {
                 return Ok(false);
             }
         }
@@ -96,7 +98,7 @@ impl Editor {
             println!("{}\nPress Enter to return.", self.message);
             return;
         }
-        let Some(mut job) = build::job(self.lang, &self.path, run) else {
+        let Some(mut job) = build::job(self.lang, &self.path, run, &self.config.build) else {
             println!("Only .rs and .c files can be built.\nPress Enter to return.");
             return;
         };
@@ -149,7 +151,7 @@ impl Editor {
                     println!("----- program output -----");
                     let _ = io::stdout().flush();
                     let exe = build::output_of(&std::path::absolute(&built).unwrap_or_default());
-                    match std::process::Command::new(exe).current_dir(&job.dir).status() {
+                    match std::process::Command::new(exe).args(&self.config.build.run_args).current_dir(&job.dir).status() {
                         Ok(s) => self.message = format!("Program ended: {s}"),
                         Err(e) => self.message = format!("Could not run: {e}"),
                     }

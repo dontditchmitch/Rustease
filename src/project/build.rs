@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::config::Build;
 use crate::project::libs;
 use crate::text::syntax::Lang;
 
@@ -19,7 +20,7 @@ fn file_dir(file: &Path) -> PathBuf {
 }
 
 /// `run` = build and then run the program.
-pub fn job(lang: Lang, file: &Path, run: bool) -> Option<Job> {
+pub fn job(lang: Lang, file: &Path, run: bool, settings: &Build) -> Option<Job> {
     let full = std::path::absolute(file).ok()?;
     match lang {
         Lang::Rust => {
@@ -27,13 +28,27 @@ pub fn job(lang: Lang, file: &Path, run: bool) -> Option<Job> {
             if let Some(root) = root {
                 let mut c = Command::new("cargo");
                 c.args([if run { "run" } else { "build" }, "--message-format=short"]);
+                if settings.release {
+                    c.arg("--release");
+                }
+                if run && !settings.run_args.is_empty() {
+                    c.arg("--").args(&settings.run_args);
+                }
                 Some(Job { command: c, dir: root.to_path_buf() })
             } else {
-                single("rustc", &["--error-format=short"], &full)
+                let mut job = single("rustc", &["--error-format=short"], &full)?;
+                if settings.release {
+                    job.command.arg("-O");
+                }
+                Some(job)
             }
         }
         Lang::C => {
-            let mut job = single("gcc", &["-Wall", "-Wextra", "-g"], &full)?;
+            let flags: Vec<&str> = settings.c_flags.iter().map(String::as_str).collect();
+            let mut job = single(&settings.c_compiler, &flags, &full)?;
+            if settings.release {
+                job.command.arg("-O2");
+            }
             // Libraries go after the source file, or the linker ignores them.
             job.command.args(libs::c_flags(&full));
             Some(job)
@@ -78,7 +93,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("hello.rs");
         std::fs::write(&file, "fn main() { println!(\"Hello, world!\"); }").unwrap();
-        let mut job = job(Lang::Rust, &file, true).unwrap();
+        let mut job = job(Lang::Rust, &file, true, &Build::default()).unwrap();
         assert!(job.command.current_dir(&job.dir).status().unwrap().success());
         let out = Command::new(output_of(&file)).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Hello, world!");

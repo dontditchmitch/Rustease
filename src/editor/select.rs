@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use super::{col_at, screen_x, width, Editor, TAB};
+use super::{col_at, screen_x, tab, width, Editor};
 use crate::text::buffer::{Line, Pos};
 use crate::terminal::input::{Key, Mouse};
 use crate::text::syntax::Lang;
@@ -118,14 +118,14 @@ impl Editor {
     fn indent(&mut self) {
         self.edit_block(|l| {
             if !l.is_empty() {
-                l.splice(0..0, [' '; TAB]);
+                l.splice(0..0, std::iter::repeat_n(' ', tab()));
             }
         });
     }
 
     fn unindent(&mut self) {
         self.edit_block(|l| {
-            let n = if l.first() == Some(&'\t') { 1 } else { l.iter().take(TAB).take_while(|c| **c == ' ').count() };
+            let n = if l.first() == Some(&'\t') { 1 } else { l.iter().take(tab()).take_while(|c| **c == ' ').count() };
             l.drain(..n);
         });
     }

@@ -2,22 +2,20 @@
 
 use super::*;
 
-const LINE_BG: &str = "\x1b[48;5;236m";
-const SELECT_BG: &str = "\x1b[48;5;24m";
-
-fn color(k: Kind) -> &'static str {
-    match k {
-        Kind::Normal => "\x1b[0m",
-        Kind::Keyword => "\x1b[0;35m",
-        Kind::Type => "\x1b[0;36m",
-        Kind::Str => "\x1b[0;32m",
-        Kind::Number => "\x1b[0;33m",
-        Kind::Comment => "\x1b[0;90m",
-        Kind::Preproc => "\x1b[0;34m",
-    }
-}
 
 impl Editor {
+    /// The time as the settings want it; empty when the clock is off.
+    pub(super) fn clock_text(&self) -> String {
+        match self.config.clock {
+            24 => {
+                let (hour, minute) = terminal::time();
+                format!("{hour:02}:{minute:02}")
+            }
+            12 => terminal::clock(),
+            _ => String::new(),
+        }
+    }
+
     pub(super) fn draw(&mut self) -> io::Result<()> {
         let (rows, cols, side, gutter) = self.update_layout();
         let height = self.layout.2;
@@ -62,7 +60,8 @@ impl Editor {
             cx + 1
         );
         // The clock sits at the right end of the status bar.
-        let clock = format!(" {} ", terminal::clock());
+        let clock = self.clock_text();
+        let clock = if clock.is_empty() { clock } else { format!(" {clock} ") };
         let room = cols.saturating_sub(clock.len());
         let status: String = status.chars().take(room).collect();
         let clock: String = clock.chars().take(cols).collect();
@@ -111,7 +110,9 @@ impl Editor {
             .column
             .filter(|&(first, _)| row != self.cur.0 && row >= first.min(self.cur.0) && row <= first.max(self.cur.0))
             .map(|c| c.1);
-        let base = if current && selection.is_none() { LINE_BG } else { "" };
+        let highlight = current && selection.is_none() && self.config.line_highlight;
+        let base = if highlight { self.config.line_background.as_str() } else { "" };
+        let selection_bg = self.config.selection_background.as_str();
         // Lines the last build complained about get a red number.
         let failed = self.errors.iter().any(|e| e.row == row && same_file(&e.file, &self.path));
         let number = match (failed, current) {
@@ -133,12 +134,12 @@ impl Editor {
                 let bg = if extra.is_some_and(|e| e >= x && e < x + w) {
                     "\x1b[7m"
                 } else if selected(col) {
-                    SELECT_BG
+                    selection_bg
                 } else {
                     base
                 };
                 if (k, bg) != last {
-                    out.push_str(color(k));
+                    out.push_str(&self.config.color(k));
                     out.push_str(bg);
                     last = (k, bg);
                 }
@@ -159,7 +160,7 @@ impl Editor {
             let bg = if extra == Some(at) {
                 "\x1b[7m"
             } else if at == x && selected(line.len()) {
-                SELECT_BG
+                selection_bg
             } else {
                 base
             };

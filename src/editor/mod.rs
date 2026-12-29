@@ -5,7 +5,10 @@
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
+
+use crate::config::Config;
 
 use crate::text::buffer::{Buffer, Pos};
 use crate::assist::complete::{self, is_word, Menu};
@@ -28,7 +31,12 @@ mod panel;
 mod run;
 mod select;
 
-const TAB: usize = 4;
+/// Columns per tab; set from the settings file.
+static TAB_WIDTH: AtomicUsize = AtomicUsize::new(4);
+
+fn tab() -> usize {
+    TAB_WIDTH.load(Ordering::Relaxed)
+}
 
 /// An open file that is not on screen right now.
 struct Parked {
@@ -65,6 +73,7 @@ pub struct Editor {
     tree: Tree,
     show_tree: bool,
     in_tree: bool, // keys go to the file panel
+    config: Config,
     servers: Servers,
     assist: bool,        // false in tests: never start or download servers
     searched: Vec<Lang>, // languages whose server has been looked for
@@ -100,7 +109,7 @@ pub struct Editor {
 /// How many screen columns a character takes when it starts at column `x`.
 fn width(c: char, x: usize) -> usize {
     match c {
-        '\t' => TAB - x % TAB,
+        '\t' => tab() - x % tab(),
         // Japanese, Chinese, Korean and full-width forms use two columns.
         '\u{1100}'..='\u{115F}' | '\u{2E80}'..='\u{A4CF}' | '\u{AC00}'..='\u{D7A3}' | '\u{F900}'..='\u{FAFF}'
         | '\u{FE30}'..='\u{FE4F}' | '\u{FF00}'..='\u{FF60}' | '\u{FFE0}'..='\u{FFE6}' | '\u{20000}'..='\u{3FFFD}' => 2,
@@ -140,17 +149,22 @@ impl Editor {
         ed.home = home;
         ed.updates = update::check_in_background();
         ed.assist = true;
+        let created = Config::create(&ed.home);
+        ed.load_config();
+        if let Err(e) = created {
+            ed.message = format!("Could not create the settings file: {e}");
+        }
         if !folder {
             ed.buf = Buffer::open(&path)?;
             ed.lang = syntax::detect(&path.to_string_lossy());
             ed.path = path;
             ed.sync_server();
         }
-        ed.message = if note.is_empty() {
-            "^E files  ^S save  ^Q quit  ^F find  ^Z undo  F5 build  F6 run".into()
-        } else {
-            note
-        };
+        if !note.is_empty() {
+            ed.message = note;
+        } else if ed.message.is_empty() {
+            ed.message = "^E files  ^S save  ^Q quit  ^F find  F5 build  F6 run  F9 settings".into();
+        }
         Ok(ed)
     }
 
@@ -165,6 +179,7 @@ impl Editor {
             tree: Tree::new(root),
             show_tree,
             in_tree: show_tree,
+            config: Config::default(),
             servers: Servers::default(),
             assist: false,
             searched: Vec::new(),
@@ -241,6 +256,27 @@ impl Editor {
     }
 
     /// Save every changed file (used before building).
+    fn load_config(&mut self) {
+        self.config = Config::load(&self.home);
+        TAB_WIDTH.store(self.config.tab_width, Ordering::Relaxed);
+        if let Some(first) = self.config.problems.first() {
+            let count = self.config.problems.len();
+            self.message = format!("{count} problem(s) in settings, {first}");
+        }
+    }
+
+    fn open_config(&mut self) {
+        match Config::create(&self.home) {
+            Ok(path) => {
+                if self.switch_to(&path) {
+                    self.in_tree = false;
+                    self.message = "Settings apply when you save".into();
+                }
+            }
+            Err(e) => self.message = format!("Could not open settings: {e}"),
+        }
+    }
+
     fn save_all(&mut self) -> bool {
         for o in self.others.iter_mut().filter(|o| o.buf.dirty()) {
             if let Err(e) = o.buf.save(&o.path) {
@@ -270,6 +306,10 @@ impl Editor {
         match self.buf.save(&self.path) {
             Ok(()) => {
                 self.message = format!("Saved {}", self.path.display());
+                if same_file(&Config::path(&self.home), &self.path) {
+                    self.message = "Settings saved and applied".into();
+                    self.load_config();
+                }
                 true
             }
             Err(e) => {
@@ -325,15 +365,18 @@ impl Editor {
         if key == Key::Ctrl('k') {
             return self.ask_library();
         }
-        if key == Key::F4 {
+        if key == Key::F(4) {
             let found = |name| tools::find(name).map_or("not found".into(), |p| p.display().to_string());
             self.message = format!("rust-analyzer: {}  |  clangd: {}", found("rust-analyzer"), found("clangd"));
             return;
         }
-        if key == Key::F8 {
+        if key == Key::F(9) {
+            return self.open_config();
+        }
+        if key == Key::F(8) {
             return self.show_error(self.error_at + 1);
         }
-        if matches!(key, Key::F2 | Key::Ctrl('e')) {
+        if matches!(key, Key::F(2) | Key::Ctrl('e')) {
             return self.toggle_tree();
         }
         if key != Key::Ctrl('q') {
@@ -373,7 +416,7 @@ impl Editor {
             Key::Ctrl('f') => self.search = Some(String::new()),
             Key::Ctrl('g') => self.find(true),
             Key::Ctrl('k') => self.ask_library(),
-            Key::F8 => self.show_error(self.error_at + 1),
+            Key::F(8) => self.show_error(self.error_at + 1),
             Key::Complete => self.complete(true),
             Key::Char(c) => {
                 self.type_char(c);
@@ -388,7 +431,7 @@ impl Editor {
                 let text = if is_makefile {
                     "\t".to_string()
                 } else {
-                    " ".repeat(TAB - screen_x(&self.buf.lines[row], col) % TAB)
+                    " ".repeat(tab() - screen_x(&self.buf.lines[row], col) % tab())
                 };
                 let p = self.buf.insert(self.cur, &text);
                 self.set_cursor(p);
@@ -400,7 +443,7 @@ impl Editor {
                 let closes = line.get(col) == Some(&'}');
                 let outer = indent.clone();
                 if opens {
-                    indent.push_str(&" ".repeat(TAB));
+                    indent.push_str(&" ".repeat(tab()));
                 }
                 let p = if opens && closes {
                     self.buf.insert(self.cur, &format!("\n{indent}\n{outer}"));
