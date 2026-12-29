@@ -4,8 +4,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use crate::assist::json::{self, quote, Value};
 use crate::text::syntax::Lang;
@@ -21,7 +20,15 @@ struct Client {
     stdin: ChildStdin,
     rx: Receiver<Value>,
     next_id: u32,
-    docs: HashMap<String, (u32, String)>, // uri -> version and text the server has
+    ready: bool,         // the server has answered "initialize"
+    wanted: Option<u32>, // id of the completion request we are waiting for
+    docs: HashMap<String, Doc>,
+}
+
+struct Doc {
+    version: u32,
+    lang: Lang,
+    text: String,
 }
 
 impl Drop for Client {
@@ -65,7 +72,7 @@ fn read_message(r: &mut impl BufRead) -> Option<Value> {
 }
 
 impl Client {
-    fn start(program: &str, root: &Path) -> Option<Client> {
+    fn start(program: &Path, root: &Path) -> Option<Client> {
         let mut child = Command::new(program)
             .current_dir(root)
             .stdin(Stdio::piped())
@@ -84,14 +91,13 @@ impl Client {
                 }
             }
         });
-        let mut c = Client { child, stdin, rx, next_id: 1, docs: HashMap::new() };
+        let mut c = Client { child, stdin, rx, next_id: 1, ready: false, wanted: None, docs: HashMap::new() };
         let params = format!(
             r#"{{"processId":{},"rootUri":{},"capabilities":{{"textDocument":{{"completion":{{"completionItem":{{"snippetSupport":false}}}}}}}}}}"#,
             std::process::id(),
             quote(&uri(root))
         );
-        c.request("initialize", &params, Duration::from_secs(10))?;
-        c.send(r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#).ok()?;
+        c.request("initialize", &params).ok()?; // answered later, in poll()
         Some(c)
     }
 
@@ -100,18 +106,40 @@ impl Client {
         self.stdin.flush()
     }
 
-    /// Returns the whole reply, or None on timeout or if the server has gone.
-    fn request(&mut self, method: &str, params: &str, wait: Duration) -> Option<Value> {
+    fn request(&mut self, method: &str, params: &str) -> io::Result<u32> {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{params}}}"#)).ok()?;
-        let end = Instant::now() + wait;
+        self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{params}}}"#))?;
+        Ok(id)
+    }
+
+    /// Deal with anything the server has sent, without waiting.
+    /// Returns the reply to the latest completion request when it arrives.
+    fn poll(&mut self) -> Result<Option<Value>, TryRecvError> {
+        let mut answer = None;
         loop {
-            let msg = self.rx.recv_timeout(end.saturating_duration_since(Instant::now())).ok()?;
+            let msg = match self.rx.try_recv() {
+                Ok(msg) => msg,
+                Err(TryRecvError::Empty) => return Ok(answer),
+                Err(e) => return Err(e),
+            };
+            let id = match msg.get("id") {
+                Some(Value::Num(n)) => Some(*n as u32),
+                _ => None,
+            };
             if msg.get("method").is_some() {
-                self.answer(&msg).ok()?;
-            } else if msg.get("id") == Some(&Value::Num(id as f64)) {
-                return Some(msg);
+                let _ = self.answer(&msg);
+            } else if !self.ready && id == Some(1) {
+                self.ready = true;
+                let _ = self.send(r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
+                for (uri, doc) in &self.docs {
+                    let open = did_open(uri, doc);
+                    let _ = write!(self.stdin, "Content-Length: {}\r\n\r\n{open}", open.len());
+                }
+                let _ = self.stdin.flush();
+            } else if id.is_some() && id == self.wanted {
+                self.wanted = None;
+                answer = Some(msg);
             }
         }
     }
@@ -131,49 +159,92 @@ impl Client {
         self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#))
     }
 
+    /// Remember the text, and pass it on once the server is ready.
     fn sync(&mut self, path: &Path, lang: Lang, text: String) -> io::Result<()> {
         let u = uri(path);
-        let msg = match self.docs.get(&u) {
-            Some((_, old)) if *old == text => return Ok(()),
-            Some((v, _)) => format!(
-                r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":{},"version":{}}},"contentChanges":[{{"text":{}}}]}}}}"#,
-                quote(&u),
-                v + 1,
-                quote(&text)
-            ),
-            None => format!(
-                r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":{},"languageId":"{}","version":1,"text":{}}}}}}}"#,
-                quote(&u),
-                if lang == Lang::Rust { "rust" } else { "c" },
-                quote(&text)
-            ),
-        };
-        self.send(&msg)?;
-        let version = self.docs.get(&u).map_or(1, |d| d.0 + 1);
-        self.docs.insert(u, (version, text));
+        match self.docs.get_mut(&u) {
+            Some(doc) if doc.text == text => {}
+            Some(doc) => {
+                doc.version += 1;
+                doc.text = text;
+                if self.ready {
+                    let msg = format!(
+                        r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":{},"version":{}}},"contentChanges":[{{"text":{}}}]}}}}"#,
+                        quote(&u),
+                        doc.version,
+                        quote(&doc.text)
+                    );
+                    self.send(&msg)?;
+                }
+            }
+            None => {
+                let doc = Doc { version: 1, lang, text };
+                if self.ready {
+                    self.send(&did_open(&u, &doc))?;
+                }
+                self.docs.insert(u, doc);
+            }
+        }
         Ok(())
     }
 }
 
+fn did_open(uri: &str, doc: &Doc) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":{},"languageId":"{}","version":{},"text":{}}}}}}}"#,
+        quote(uri),
+        if doc.lang == Lang::Rust { "rust" } else { "c" },
+        doc.version,
+        quote(&doc.text)
+    )
+}
+
+/// The suggestions in a completion reply, best first.
+fn items(reply: &Value) -> Vec<Item> {
+    let Some(result) = reply.get("result") else { return Vec::new() };
+    let list = result.arr().or_else(|| result.get("items").and_then(Value::arr)).unwrap_or(&[]);
+    let mut items: Vec<(&str, Item)> = list
+        .iter()
+        .filter_map(|v| {
+            let text = |k| v.get(k).and_then(Value::str);
+            let label = text("label")?.trim();
+            let edit = v.get("textEdit").and_then(|e| e.get("newText")).and_then(Value::str);
+            let insert = edit.or(text("insertText")).unwrap_or(label).to_string();
+            let filter = text("filterText").unwrap_or(label).to_string();
+            Some((text("sortText").unwrap_or(label), Item { label: label.to_string(), insert, filter }))
+        })
+        .collect();
+    items.sort_by(|a, b| a.0.cmp(b.0));
+    items.into_iter().map(|i| i.1).collect()
+}
+
 /// One server per language and project folder. None = it could not be started.
 #[derive(Default)]
-pub struct Servers(HashMap<(&'static str, PathBuf), Option<Client>>);
+pub struct Servers {
+    clients: HashMap<(Lang, PathBuf), Option<Client>>,
+    programs: Vec<(Lang, PathBuf)>, // where each server program was found
+}
 
-fn key(lang: Lang, path: &Path) -> Option<(&'static str, PathBuf)> {
-    let program = match lang {
-        Lang::Rust => "rust-analyzer",
-        Lang::C => "clangd",
-        Lang::Plain => return None,
-    };
+fn root(lang: Lang, path: &Path) -> Option<PathBuf> {
     let full = std::path::absolute(path).ok()?;
     let project = full.ancestors().skip(1).find(|d| d.join("Cargo.toml").exists() && lang == Lang::Rust);
-    Some((program, project.or_else(|| full.parent())?.to_path_buf()))
+    Some(project.or_else(|| full.parent())?.to_path_buf())
 }
 
 impl Servers {
+    pub fn set_program(&mut self, lang: Lang, program: PathBuf) {
+        self.programs.push((lang, program));
+    }
+
+    /// Stop every server; they start again when next needed.
+    pub fn restart(&mut self) {
+        self.clients.clear();
+    }
+
     fn client(&mut self, lang: Lang, path: &Path) -> Option<&mut Client> {
-        let k = key(lang, path)?;
-        self.0.entry(k).or_insert_with_key(|(program, root)| Client::start(program, root)).as_mut()
+        let program = &self.programs.iter().find(|p| p.0 == lang)?.1;
+        let key = (lang, root(lang, path)?);
+        self.clients.entry(key).or_insert_with_key(|(_, root)| Client::start(program, root)).as_mut()
     }
 
     /// Give the server the current text (starting it if needed).
@@ -183,32 +254,28 @@ impl Servers {
         }
     }
 
-    /// `col` is counted in UTF-16 units, as the protocol requires.
-    /// Err holds a note for the user about why there is no answer.
-    pub fn complete(&mut self, lang: Lang, path: &Path, line: usize, col: usize) -> Result<Vec<Item>, String> {
-        let name = key(lang, path).ok_or("No language server for this file type")?.0;
-        let c = self.client(lang, path).ok_or(format!("{name} is not available"))?;
+    /// Ask for suggestions; the answer comes from `poll`. False if the server
+    /// is not running or not ready. `col` is counted in UTF-16 units.
+    pub fn complete(&mut self, lang: Lang, path: &Path, line: usize, col: usize) -> bool {
+        let Some(c) = self.client(lang, path).filter(|c| c.ready) else { return false };
         let params = format!(
             r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{line},"character":{col}}}}}"#,
             quote(&uri(path))
         );
-        let reply = c
-            .request("textDocument/completion", &params, Duration::from_secs(3))
-            .ok_or(format!("{name} did not answer"))?;
-        let result = reply.get("result").ok_or(format!("{name} is busy, try again"))?;
-        let list = result.arr().or_else(|| result.get("items").and_then(Value::arr)).unwrap_or(&[]);
-        let mut items: Vec<(&str, Item)> = list
-            .iter()
-            .filter_map(|v| {
-                let text = |k| v.get(k).and_then(Value::str);
-                let label = text("label")?.trim();
-                let edit = v.get("textEdit").and_then(|e| e.get("newText")).and_then(Value::str);
-                let insert = edit.or(text("insertText")).unwrap_or(label).to_string();
-                let filter = text("filterText").unwrap_or(label).to_string();
-                Some((text("sortText").unwrap_or(label), Item { label: label.to_string(), insert, filter }))
-            })
-            .collect();
-        items.sort_by(|a, b| a.0.cmp(b.0));
-        Ok(items.into_iter().map(|i| i.1).collect())
+        c.wanted = c.request("textDocument/completion", &params).ok();
+        c.wanted.is_some()
+    }
+
+    pub fn poll(&mut self) -> Option<Vec<Item>> {
+        let mut found = None;
+        for slot in self.clients.values_mut() {
+            let Some(c) = slot else { continue };
+            match c.poll() {
+                Ok(Some(reply)) => found = Some(items(&reply)),
+                Ok(None) => {}
+                Err(_) => *slot = None, // the server stopped
+            }
+        }
+        found
     }
 }

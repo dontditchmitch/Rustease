@@ -3,3 +3,4 @@
 pub mod complete;
 pub mod json;
 pub mod lsp;
+pub mod tools;

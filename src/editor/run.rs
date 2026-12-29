@@ -29,6 +29,7 @@ impl Editor {
         let mut raw = terminal::RawMode::new()?;
         let mut parser = Parser::default();
         while !self.done {
+            self.poll_assist();
             self.draw()?;
             if !self.wait_for_input()? {
                 continue; // something on screen changed: draw it
@@ -71,8 +72,12 @@ impl Editor {
     pub(super) fn wait_for_input(&mut self) -> io::Result<bool> {
         let seen = (terminal::clock(), terminal::size());
         loop {
-            if terminal::wait_input(500)? {
+            // Look more often while a suggestion is on its way.
+            if terminal::wait_input(if self.want.is_some() { 20 } else { 200 })? {
                 return Ok(true);
+            }
+            if self.poll_assist() {
+                return Ok(false);
             }
             if let Ok(release) = self.updates.try_recv() {
                 self.message = format!("Version {} is available. Press Ctrl+U to install it.", release.version);

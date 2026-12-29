@@ -5,11 +5,12 @@
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 
 use crate::text::buffer::{Buffer, Pos};
 use crate::assist::complete::{self, is_word, Menu};
-use crate::assist::lsp::Servers;
+use crate::assist::lsp::{Item, Servers};
+use crate::assist::tools;
 use crate::terminal::input::{Key, Parser};
 use crate::text::syntax::{self, Kind, Lang, State};
 use crate::project::tree::Tree;
@@ -65,6 +66,10 @@ pub struct Editor {
     show_tree: bool,
     in_tree: bool, // keys go to the file panel
     servers: Servers,
+    assist: bool,        // false in tests: never start or download servers
+    searched: Vec<Lang>, // languages whose server has been looked for
+    tool_news: (Sender<completion::ToolNews>, Receiver<completion::ToolNews>),
+    want: Option<completion::Want>,
     menu: Option<Menu>,
     updates: Receiver<Release>,
     update: Option<Release>, // a newer version that can be installed
@@ -134,6 +139,7 @@ impl Editor {
         let mut ed = Editor::blank(root, folder);
         ed.home = home;
         ed.updates = update::check_in_background();
+        ed.assist = true;
         if !folder {
             ed.buf = Buffer::open(&path)?;
             ed.lang = syntax::detect(&path.to_string_lossy());
@@ -160,6 +166,10 @@ impl Editor {
             show_tree,
             in_tree: show_tree,
             servers: Servers::default(),
+            assist: false,
+            searched: Vec::new(),
+            tool_news: std::sync::mpsc::channel(),
+            want: None,
             menu: None,
             updates: std::sync::mpsc::channel().1,
             update: None,
@@ -315,6 +325,11 @@ impl Editor {
         if key == Key::Ctrl('k') {
             return self.ask_library();
         }
+        if key == Key::F4 {
+            let found = |name| tools::find(name).map_or("not found".into(), |p| p.display().to_string());
+            self.message = format!("rust-analyzer: {}  |  clangd: {}", found("rust-analyzer"), found("clangd"));
+            return;
+        }
         if key == Key::F8 {
             return self.show_error(self.error_at + 1);
         }
@@ -359,8 +374,11 @@ impl Editor {
             Key::Ctrl('g') => self.find(true),
             Key::Ctrl('k') => self.ask_library(),
             Key::F8 => self.show_error(self.error_at + 1),
-            Key::Complete => self.open_menu(),
-            Key::Char(c) => self.type_char(c),
+            Key::Complete => self.complete(true),
+            Key::Char(c) => {
+                self.type_char(c);
+                self.complete(false);
+            }
             Key::Paste(s) => {
                 let p = self.buf.insert(self.cur, &s);
                 self.set_cursor(p);

@@ -11,6 +11,7 @@ fn main() {
     match path.as_ref().and_then(|p| p.to_str()) {
         Some("--version") => return println!("rustease {}", update::VERSION),
         Some("--update") => return update_now(),
+        Some("--tools") => return println!("{}", assist::tools::report()),
         _ => {}
     }
     update::clean_up();

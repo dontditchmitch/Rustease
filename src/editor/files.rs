@@ -7,7 +7,6 @@ use std::path::{Component, Path, PathBuf};
 use super::{short, Editor, Parked};
 use crate::text::buffer::Buffer;
 use crate::terminal::input::Key;
-use crate::assist::lsp::Servers;
 use crate::text::syntax::{self, Lang};
 
 const TRASH: &str = "Trash";
@@ -185,7 +184,7 @@ impl Editor {
 
     fn rename(&mut self, from: &Path, typed: &str) {
         // Language servers hold their project folder open, which blocks moving it on Windows.
-        self.servers = Servers::default();
+        self.servers.restart();
         match move_item(&self.home, from, typed) {
             Ok(to) => {
                 // Open files follow, so saving does not recreate the old one.
@@ -206,7 +205,7 @@ impl Editor {
     }
 
     fn delete(&mut self, path: &Path) {
-        self.servers = Servers::default();
+        self.servers.restart();
         let forever = in_trash(&self.home, path);
         if let Err(e) = delete_item(&self.home, path) {
             self.message = format!("Could not delete: {e}");

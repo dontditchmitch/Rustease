@@ -94,7 +94,7 @@ impl Editor {
         }
         println!("\n----- cargo {} -----", job.args.join(" "));
         // The language server must reread the project afterwards.
-        self.servers = Servers::default();
+        self.servers.restart();
         let status = Command::new("cargo").args(&job.args).current_dir(&job.dir).status();
         self.message = match status {
             Ok(s) if s.success() => format!("cargo {} finished", job.args[0]),

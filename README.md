@@ -43,6 +43,7 @@ rustease C:\code\game     copy a folder into the main folder and open it
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+F / Ctrl+G | Find / find next |
 | Ctrl+Space or Ctrl+N | Complete code |
+| F4 | Show which language servers were found |
 | Shift+arrows, Home, End | Select |
 | Ctrl+A | Select all |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (no selection: the line) |
@@ -132,12 +133,20 @@ system's package manager, such as MSYS2 on Windows.
 
 ## Code completion
 
-Install the language servers for completion that understands your code:
+Suggestions appear as you type: after two letters, or after `.`, `::` or `->`.
+Press **Tab** to accept, Up or Down to choose (then Enter works too), and Esc
+to close. Ctrl+Space asks at any time. Matching is loose, so `gtn` finds
+`get_the_name`.
 
-- Rust: `rustup component add rust-analyzer`
-- C: `clangd` (from MSYS2 or the LLVM installer), on your PATH
+**rust-analyzer** (Rust) is searched for on your PATH, through `rustup`, and in
+the VS Code extension. If there is none, Rustease downloads it in the
+background the first time you open a Rust file. Set `RUSTEASE_NO_DOWNLOAD` to
+prevent that, or `RUSTEASE_RUST_ANALYZER` to point at a particular copy.
 
-Without them you get keywords and words from your open files.
+**clangd** (C) is not downloaded: install it with MSYS2 or the LLVM installer.
+
+Press **F4**, or run `rustease --tools`, to see what was found. Without a
+language server you get keywords and words from your open files.
 
 ## Updates
 
@@ -168,7 +177,7 @@ src/
   text/            buffer (undo, load, save) and syntax colouring
   terminal/        input decoding, plus Linux and Windows code
   project/         main folder, file tree and compiling
-  assist/          language server client, JSON and word completion
+  assist/          language server search and client, JSON and suggestions
 ```
 
 ## Development
