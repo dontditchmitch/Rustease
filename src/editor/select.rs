@@ -257,6 +257,7 @@ impl Editor {
             Key::Comment => self.toggle_comment(),
             Key::BackTab => self.unindent(),
             Key::Tab if selection.is_some_and(|(a, b)| a.0 != b.0) => self.indent(),
+            Key::Char(c) if self.surround(*c) => {}
             Key::Char(c) if selection.is_some() => {
                 let (from, to) = selection.unwrap();
                 self.replace_selection(from, to, &c.to_string());

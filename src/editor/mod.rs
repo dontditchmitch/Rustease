@@ -22,6 +22,7 @@ mod completion;
 mod draw;
 mod files;
 mod libraries;
+mod pairs;
 mod panel;
 mod run;
 mod select;
@@ -359,10 +360,7 @@ impl Editor {
             Key::Ctrl('k') => self.ask_library(),
             Key::F8 => self.show_error(self.error_at + 1),
             Key::Complete => self.open_menu(),
-            Key::Char(c) => {
-                let p = self.buf.insert(self.cur, &c.to_string());
-                self.set_cursor(p);
-            }
+            Key::Char(c) => self.type_char(c),
             Key::Paste(s) => {
                 let p = self.buf.insert(self.cur, &s);
                 self.set_cursor(p);
@@ -395,7 +393,8 @@ impl Editor {
                 self.set_cursor(p);
             }
             Key::Backspace => {
-                if col > 0 {
+                if self.delete_pair() {
+                } else if col > 0 {
                     self.buf.delete((row, col - 1), self.cur, self.cur);
                     self.set_cursor((row, col - 1));
                 } else if row > 0 {

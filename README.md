@@ -50,6 +50,10 @@ rustease C:\code\game     copy a folder into the main folder and open it
 | Ctrl+/ | Comment or uncomment lines |
 | Alt+Up / Alt+Down | Add cursors (Esc to finish) |
 
+Typing `(`, `[`, `{` or a quote adds the closing one and leaves the cursor in
+between. Type the closer to step past it, or Backspace to remove both. With
+text selected, the pair goes around it.
+
 ### Building
 
 | Key | Action |
