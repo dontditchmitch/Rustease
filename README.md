@@ -3,6 +3,8 @@
 A small, fast terminal text editor for Rust and C, for Windows and Linux.
 It uses no external libraries.
 
+The full user guide and development overview is in [GUIDE.txt](GUIDE.txt).
+
 ## Features
 
 - Rust and C syntax colouring, line numbers and current-line highlight

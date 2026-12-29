@@ -1,0 +1,388 @@
+RUSTEASE
+User Guide and Development Overview
+Written for version 0.10.0
+
+CONTENTS
+  Part 1  User guide
+  Part 2  How it works, and why
+  Part 3  Working on Rustease
+  Part 4  Limits and what has not been tested
+
+
+======================================================================
+PART 1: USER GUIDE
+======================================================================
+
+1.1 What Rustease is
+
+A text editor for Rust and C that runs inside a terminal, on Windows and
+Linux. It can build and run your programs, suggest code as you type,
+manage files and libraries, and update itself.
+
+
+1.2 Installing
+
+Download the program for your system from
+    https://github.com/dontditchmitch/Rustease/releases
+or, with Rust installed, run this inside the downloaded source folder:
+    cargo install --path .
+
+Use it from Windows Terminal or the VS Code terminal. On Linux the
+downloaded program needs a 64-bit Intel or AMD processor and a recent
+distro (glibc 2.34 or newer, for example Ubuntu 22.04 or Debian 12).
+
+Other tools, only for the features that need them:
+    Rust (cargo, rustc)   building Rust programs
+    gcc                   building C programs
+    clangd                smart suggestions for C
+    curl                  updates and downloading rust-analyzer
+
+
+1.3 Starting
+
+    rustease                    open your main folder
+    rustease hello.rs           a file in the current place if it exists,
+                                otherwise a new one in the main folder
+    rustease src/new.rs         a path with folders is used as written
+    rustease C:\code\game       copy that folder into the main folder
+
+Other commands:
+    rustease --version          show the version
+    rustease --update           install the newest release
+    rustease --tools            show which helper programs were found
+    rustease --config           show where the settings file is
+
+
+1.4 The screen
+
+    File panel (left)     your folders and files; can be hidden
+    Text (middle)         line numbers, coloured code, current line marked
+    Status bar            file name, [+] if unsaved, language, line and
+                          column, clock
+    Bottom line           messages, questions and prompts
+
+
+1.5 The main folder
+
+Your work lives in RusteaseProjects in your user folder. Opening a folder
+from somewhere else makes a COPY there; the original is not changed. So
+after opening a folder this way, edit the copy, not the original. Opening
+a single file that already exists edits that file where it is.
+
+
+1.6 Editing
+
+    Ctrl+S              save
+    Ctrl+Q              quit (press twice to throw away unsaved changes)
+    Ctrl+Z / Ctrl+Y     undo / redo
+    Ctrl+F              find (Enter searches, Esc cancels)
+    Ctrl+G              find the next one
+    Enter               new line, keeping the indent
+    Tab                 spaces to the next tab stop
+
+Typing ( [ { or " adds the closing one and puts the cursor between. Type
+the closer to step over it, or Backspace to delete both. Single quotes
+pair only in C.
+
+
+1.7 Selecting and editing many lines
+
+    Shift+arrows        select
+    Ctrl+A              select everything
+    Ctrl+C / X / V      copy, cut, paste (with no selection: the line)
+    Tab / Shift+Tab     indent or unindent the selected lines
+    Ctrl+/              add or remove // comments
+    ( [ { " with text selected      put the pair around it
+    Alt+Up / Alt+Down   more cursors; type on all of them; Esc to finish
+
+
+1.8 Mouse
+
+Click to move the cursor, drag to select, click a line number to select
+the line, use the wheel to scroll, and click items in the file panel.
+Hold Shift while dragging to use your terminal's own selection.
+
+
+1.9 File panel
+
+Ctrl+E or F2 opens it; press again to hide it.
+
+    Up, Down        move
+    Enter, Right    open a file or folder
+    Left            close a folder
+    Backspace       go up a folder (never above the main folder)
+    n               new file
+    m               new folder
+    r               move or rename
+    d or Delete     move to Trash (asks first)
+    c               new Cargo project (add --lib for a library)
+    o               open a folder by typing its path
+    h               back to the main folder
+    Esc             back to the text
+
+Deleting something that is already in Trash removes it for good. To get
+something back, move it out of Trash with r.
+
+
+1.10 Building and running
+
+    F5 or Ctrl+B    save everything and build (does NOT run)
+    F6 or Ctrl+R    save everything, build and run
+    Ctrl+O          show the last output again
+    F8              go to the next error
+
+Press Enter to return from the output. If the build fails, the cursor
+jumps to the first error, the bottom line gives its line and message,
+and error lines get red numbers.
+
+
+1.11 Code suggestions
+
+They appear after two letters, or after a dot, :: or ->. Tab accepts.
+Up and Down choose, and then Enter accepts too. Esc closes. Ctrl+Space
+or Ctrl+N asks at any time. Letters may be skipped: gtn finds
+get_the_name.
+
+rust-analyzer is downloaded for you if none is found. clangd you install
+yourself. Without them you get words from your open files. F4 shows what
+was found.
+
+
+1.12 Libraries
+
+Press Ctrl+K and type "add NAME" or "remove NAME".
+
+Rust: runs cargo add or cargo remove. If a build fails because a library
+is missing, Rustease offers to add it. Check the spelling before you say
+yes, because this downloads code written by other people.
+
+C: common headers such as math.h are linked automatically. Others you add
+are remembered in rustease-libs.txt. Rustease does not install C
+libraries; use your system's package manager.
+
+
+1.13 Settings
+
+F9 opens rustease.toml in the main folder. Remove the # in front of a
+line, change the value and save. It applies at once. You can change tab
+width, clock, suggestions, bracket pairing, line highlight, compiler and
+flags, program arguments, colours and most keys. Mistakes are reported on
+the bottom line and ignored.
+
+
+1.14 Updates
+
+Rustease looks for a newer release when it starts. Nothing is installed
+until you press Ctrl+U. Restart afterwards.
+
+
+1.15 Environment variables
+
+    RUSTEASE_HOME               use another main folder
+    RUSTEASE_NO_UPDATE_CHECK    do not look for updates
+    RUSTEASE_NO_DOWNLOAD        do not download rust-analyzer
+    RUSTEASE_RUST_ANALYZER      use this particular rust-analyzer
+
+
+======================================================================
+PART 2: HOW IT WORKS, AND WHY
+======================================================================
+
+2.1 Design goals
+
+Small, fast, the same on Windows and Linux, and no external libraries
+(crates).
+
+Why no crates: the program stays small, builds in seconds, and every part
+is code you can read here. The price is that Rustease has its own code
+for things a library would normally do: terminal control, JSON, and the
+language server protocol.
+
+Why a terminal editor: a window with graphics would need a large library
+or much more code. A terminal already draws text on every system.
+
+
+2.2 The main loop            (editor/run.rs)
+
+    1. collect anything that arrived in the background
+    2. draw the screen
+    3. wait for input, but give up if something on screen must change
+    4. turn input into keys, apply your key settings, act on each key
+
+Why the wait gives up: the clock, suggestions and update notice must
+appear without you pressing anything. It checks every 0.2 seconds, or
+every 0.02 while a suggestion is expected.
+
+
+2.3 The terminal             (terminal/)
+
+    mod.rs       shared parts: entering and leaving raw mode, the clock
+    linux.rs     Linux system calls
+    windows.rs   Windows system calls
+    input.rs     turns the incoming characters into keys and mouse events
+
+Normally a terminal waits for Enter and prints what you type. "Raw mode"
+turns that off so each key arrives at once. It is restored automatically
+when the editor stops, even after a crash inside the program.
+
+Both systems are put into "virtual terminal" mode, so both send and
+accept the same escape sequences (short codes for colours, cursor moves
+and special keys). Why: only a small part needs to differ by system.
+
+
+2.4 Text, undo and saving    (text/buffer.rs)
+
+A file is a list of lines, and each line is a list of characters. Why:
+moving by character is simple, even with Japanese or other non-English
+text.
+
+Every change goes through one function, "replace these lines with those
+lines", which records the old and new lines. Why: undo and redo then work
+for every feature automatically, and a block edit is a single undo step.
+
+Windows-style line endings are remembered and written back.
+
+
+2.5 Colouring                (text/syntax.rs)
+
+A small hand-written scanner marks keywords, types, strings, numbers and
+comments. It carries "inside a comment" or "inside a string" from one
+line to the next. Why not a real parser: this is far smaller and is fast
+enough for ordinary files.
+
+
+2.6 The editor               (editor/)
+
+    mod.rs          the editor's data, main keys, cursor, search
+    draw.rs         builds the whole screen as one piece of text
+    select.rs       selection, clipboard, block edits, cursors, mouse
+    pairs.rs        brackets and quotes
+    panel.rs        file panel keys
+    files.rs        move, rename, delete and the yes/no questions
+    libraries.rs    new projects and libraries
+    completion.rs   suggestions
+    run.rs          main loop, building, updating
+
+Why one "Editor" split over several files: the parts share the same data,
+but each file stays about one subject.
+
+Why the screen is written in one go: it avoids flicker.
+
+
+2.7 Files and projects       (project/)
+
+    home.rs     the main folder, and copying folders into it
+    tree.rs     the file panel's list
+    build.rs    choosing the compiler command and reading its errors
+    libs.rs     C link flags and spotting missing Rust libraries
+
+Copying is done under a temporary name first, so a failure does not leave
+half a project. Nothing is overwritten.
+
+Delete moves things to Trash. Why: a wrong key press should not destroy
+work.
+
+Errors are read from lines shaped like file:line:column: error. Both gcc
+and Cargo (in short mode) print that shape, so one reader serves both.
+
+Cargo does the work of creating projects and changing libraries. Why:
+rewriting Cargo.toml ourselves could damage your comments or layout.
+
+
+2.8 Suggestions              (assist/)
+
+    tools.rs      finds or downloads the language servers
+    lsp.rs        talks to them
+    json.rs       reads and writes their messages
+    complete.rs   word suggestions, matching and ordering
+
+A "language server" is a separate program that understands your code.
+Rustease sends it the text and asks what could come next.
+
+Nothing waits for the answer. Why: a server can take seconds on a large
+project, and typing must never freeze. When an answer arrives it is used
+only if you are still on the same word.
+
+Matching requires the first letter, then the rest in order. Exact
+beginnings are listed first.
+
+
+2.9 Settings                 (config.rs)
+
+Each key setting is translated into the standard key before the editor
+sees it. Why: the rest of the program only has to know one key for each
+action. Quit can never be left without a key.
+
+The starting file has every line commented out. Why: if a later version
+improves a default, your file does not hold the old value in place.
+
+
+2.10 Updating                (update.rs)
+
+It asks GitHub for the latest release, compares version numbers,
+downloads the program for your system, checks that it runs and reports
+the expected version, then swaps it in. Windows will not overwrite a
+running program, so the old one is renamed first.
+
+Downloads are accepted only from this project's release page. They are
+protected by HTTPS but are not separately signed.
+
+
+======================================================================
+PART 3: WORKING ON RUSTEASE
+======================================================================
+
+3.1 Build and test
+
+    cargo build --release
+    cargo test
+    cargo clippy
+
+Tests sit at the bottom of the file they test.
+
+
+3.2 Where to make a change
+
+    A new key or command     editor/mod.rs (handle), then add it to
+                             ACTIONS and TEMPLATE in config.rs
+    A new setting            config.rs (struct, set, TEMPLATE)
+    Another language         text/syntax.rs, project/build.rs,
+                             assist/tools.rs and lsp.rs
+    Something on screen      editor/draw.rs
+    Another operating        a new file in terminal/
+    system
+
+
+3.3 Publishing a release
+
+    1. Change "version" in Cargo.toml.
+    2. Run cargo build so Cargo.lock matches.
+    3. Commit and push.
+    4. On GitHub, create a release with the matching tag, for example
+       v0.11.0, and publish it.
+
+GitHub then tests and builds on Windows and Linux and attaches both
+programs. The tag must match the version or publishing stops. Why:
+otherwise the updater would offer the same update again and again.
+
+
+======================================================================
+PART 4: LIMITS AND WHAT HAS NOT BEEN TESTED
+======================================================================
+
+Limits
+    Undo goes back one typed character at a time.
+    Search is case-sensitive and has no replace.
+    Files must be UTF-8 text.
+    A change made to an open file by another program is not noticed, and
+    saving will overwrite it.
+    Only one .c file is compiled; multi-file C projects are not built.
+    The whole screen is redrawn and the whole file is sent to the
+    language server on each change, so very large files may be slow.
+    Hints on screen name the default keys even if you change them.
+
+Testing
+    Automated tests run on Windows and Linux. Screen behaviour has been
+    tried by the developer's assistant only on Linux, not in a Windows
+    terminal. In particular the mouse, modified keys such as Alt+Up, and
+    the Windows download of rust-analyzer should be checked by hand.
