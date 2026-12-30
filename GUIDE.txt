@@ -51,6 +51,7 @@ Other commands:
     rustease --update           install the newest release
     rustease --tools            show which helper programs were found
     rustease --config           show where the settings file is
+    rustease --help             list these commands
 
 
 1.4 The screen
@@ -135,6 +136,9 @@ Press Enter to return from the output. If the build fails, the cursor
 jumps to the first error, the bottom line gives its line and message,
 and error lines get red numbers.
 
+Ctrl+C stops a program that is running (or a build) and keeps Rustease
+open. Header (.h) files are not built on their own.
+
 
 1.11 Code suggestions
 
@@ -213,6 +217,10 @@ Why the wait gives up: the clock, suggestions and update notice must
 appear without you pressing anything. It checks every 0.2 seconds, or
 every 0.02 while a suggestion is expected.
 
+While a compiler or your program runs, Ctrl+C is sent to it. Rustease
+catches the signal so that it does not close too, and language servers run
+in their own process group so they are not stopped either.
+
 
 2.3 The terminal             (terminal/)
 
@@ -241,6 +249,10 @@ lines", which records the old and new lines. Why: undo and redo then work
 for every feature automatically, and a block edit is a single undo step.
 
 Windows-style line endings are remembered and written back.
+
+Saving writes a temporary file and then renames it over the original. Why:
+if the disk fills up part way through, the original is still whole. Links
+and file permissions are kept.
 
 
 2.5 Colouring                (text/syntax.rs)
@@ -335,8 +347,9 @@ PART 3: WORKING ON RUSTEASE
 3.1 Build and test
 
     cargo build --release
+    cargo fmt
     cargo test
-    cargo clippy
+    cargo clippy --all-targets
 
 Tests sit at the bottom of the file they test.
 

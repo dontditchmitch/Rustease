@@ -6,6 +6,14 @@ mod terminal;
 mod text;
 mod update;
 
+const HELP: &str = "Usage: rustease [FILE or FOLDER]
+
+  --help      show this
+  --version   show the version
+  --update    install the latest release
+  --config    create the settings file and print where it is
+  --tools     list the compilers and language servers found";
+
 fn main() {
     // A file, a folder, or nothing (meaning the main folder).
     let path = std::env::args_os().nth(1);
@@ -14,6 +22,12 @@ fn main() {
         Some("--update") => return update_now(),
         Some("--config") => return show_config(),
         Some("--tools") => return println!("{}", assist::tools::report()),
+        Some("--help" | "-h") => return println!("{HELP}"),
+        // Without this a mistyped option would become a new file.
+        Some(option) if option.starts_with('-') => {
+            eprintln!("rustease: unknown option {option}\n\n{HELP}");
+            std::process::exit(2);
+        }
         _ => {}
     }
     update::clean_up();

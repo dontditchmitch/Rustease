@@ -149,7 +149,9 @@ Everything you make lives in `RusteaseProjects` in your user folder. Set
 | Single Rust file | `rustc` |
 | C file | `gcc -Wall -Wextra -g` |
 
-C builds need `gcc` on your PATH. Only the open `.c` file is compiled.
+C builds need `gcc` on your PATH. Only the open `.c` file is compiled; header
+files are not built on their own. Press Ctrl+C to stop a running program and
+return to Rustease.
 
 ## Libraries
 
@@ -205,6 +207,7 @@ src/
     mod.rs         state, keys, cursor and search
     draw.rs        painting the screen
     panel.rs       file panel keys and prompts
+    pairs.rs       brackets and quotes
     files.rs       move, rename and delete
     select.rs      selection, block editing and mouse
     completion.rs  completion menu handling
@@ -219,11 +222,12 @@ src/
 ## Development
 
 ```
+cargo fmt
 cargo test
-cargo clippy
+cargo clippy --all-targets
 ```
 
-GitHub builds and tests every push on Windows and Linux.
+GitHub builds, tests and lints every push on Windows and Linux.
 
 To publish a release, change `version` in `Cargo.toml`, run `cargo build`,
 commit and push. Then create a release on GitHub with a matching tag, such as

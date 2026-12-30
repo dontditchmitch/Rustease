@@ -32,6 +32,7 @@ extern "C" {
     fn tcsetattr(fd: i32, when: i32, t: *const Saved) -> i32;
     fn cfmakeraw(t: *mut Saved);
     fn ioctl(fd: i32, req: std::ffi::c_ulong, ...) -> i32;
+    fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
 }
 
 pub fn enable() -> io::Result<Saved> {
@@ -51,6 +52,17 @@ pub fn enable() -> io::Result<Saved> {
 
 pub fn restore(t: &Saved) {
     unsafe { tcsetattr(0, 0, t) };
+}
+
+extern "C" fn stay_open(_: i32) {}
+
+/// Ctrl+C and Ctrl+\\ stop the compiler or your program, but not the editor.
+/// A handler (unlike "ignore") is not passed on to child processes.
+pub fn survive_ctrl_c() {
+    unsafe {
+        signal(2, stay_open); // SIGINT
+        signal(3, stay_open); // SIGQUIT
+    }
 }
 
 pub fn size() -> (usize, usize) {
@@ -88,7 +100,7 @@ pub fn wait_input(ms: u32) -> io::Result<bool> {
         0 => Ok(false),
         n if n > 0 => Ok(true),
         _ => match io::Error::last_os_error() {
-            e if e.kind() == io::ErrorKind::Interrupted => Ok(false), // window resized
+            e if e.kind() == io::ErrorKind::Interrupted => Ok(false), // a signal arrived
             e => Err(e),
         },
     }

@@ -1,7 +1,5 @@
 //! The editor: its state, key handling, cursor movement and search.
 
-//! Cursor movement, commands and drawing.
-
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -45,6 +43,35 @@ struct Parked {
     cur: Pos,
     top: usize,
     left: usize,
+}
+
+impl Parked {
+    fn new(buf: Buffer, path: PathBuf) -> Self {
+        Parked {
+            buf,
+            path,
+            cur: (0, 0),
+            top: 0,
+            left: 0,
+        }
+    }
+}
+
+/// Editing a one-line answer.
+fn type_into(text: &mut String, key: Key) {
+    match key {
+        Key::Backspace => {
+            text.pop();
+        }
+        Key::Char(c) => text.push(c),
+        Key::Paste(s) => text.extend(s.chars().filter(|c| !c.is_control())),
+        _ => {}
+    }
+}
+
+fn is_makefile(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("makefile"))
 }
 
 /// A path as shown on screen: starting at the main folder when it is inside it.
@@ -169,7 +196,7 @@ impl Editor {
         }
         if !folder {
             ed.buf = Buffer::open(&path)?;
-            ed.lang = syntax::detect(&path.to_string_lossy());
+            ed.lang = syntax::detect(&path);
             ed.path = path;
             ed.sync_server();
         }
@@ -233,13 +260,7 @@ impl Editor {
         let next = match self.others.iter().position(|o| same_file(path, &o.path)) {
             Some(i) => self.others.remove(i),
             None => match Buffer::open(path) {
-                Ok(buf) => Parked {
-                    buf,
-                    path: path.to_path_buf(),
-                    cur: (0, 0),
-                    top: 0,
-                    left: 0,
-                },
+                Ok(buf) => Parked::new(buf, path.to_path_buf()),
                 Err(e) => {
                     self.message = if e.kind() == io::ErrorKind::InvalidData {
                         "Not a text file".into()
@@ -260,7 +281,7 @@ impl Editor {
         if !old.path.as_os_str().is_empty() {
             self.others.push(old);
         }
-        self.lang = syntax::detect(&self.path.to_string_lossy());
+        self.lang = syntax::detect(&self.path);
         self.anchor = None;
         self.column = None;
         self.follow = true;
@@ -275,7 +296,19 @@ impl Editor {
         self.others.iter().filter(|o| o.buf.dirty()).count() + self.buf.dirty() as usize
     }
 
-    /// Save every changed file (used before building).
+    /// Is there a file on screen?
+    fn has_file(&self) -> bool {
+        !self.path.as_os_str().is_empty()
+    }
+
+    /// Is a question or a text prompt open on the bottom line?
+    fn prompting(&self) -> bool {
+        self.asking.is_some()
+            || self.opening.is_some()
+            || self.naming.is_some()
+            || self.search.is_some()
+    }
+
     fn load_config(&mut self) {
         self.config = Config::load(&self.home);
         TAB_WIDTH.store(self.config.tab_width, Ordering::Relaxed);
@@ -297,6 +330,7 @@ impl Editor {
         }
     }
 
+    /// Save every changed file (used before building).
     fn save_all(&mut self) -> bool {
         for o in self.others.iter_mut().filter(|o| o.buf.dirty()) {
             if let Err(e) = o.buf.save(&o.path) {
@@ -405,19 +439,16 @@ impl Editor {
         if key == Key::F(8) {
             return self.show_error(self.error_at + 1);
         }
-        if matches!(key, Key::F(2) | Key::Ctrl('e')) {
+        if key == Key::Ctrl('e') {
             return self.toggle_tree();
         }
         if key != Key::Ctrl('q') {
             if self.in_tree {
                 return self.handle_tree(key);
             }
-            if self.path.as_os_str().is_empty() {
+            if !self.has_file() || self.handle_selection(&key) {
                 return;
             }
-        }
-        if key != Key::Ctrl('q') && self.handle_selection(&key) {
-            return;
         }
         let (row, col) = self.cur;
         match key {
@@ -447,8 +478,6 @@ impl Editor {
             }
             Key::Ctrl('f') => self.search = Some(String::new()),
             Key::Ctrl('g') => self.find(true),
-            Key::Ctrl('k') => self.ask_library(),
-            Key::F(8) => self.show_error(self.error_at + 1),
             Key::Complete => self.complete(true),
             Key::Char(c) => {
                 self.type_char(c);
@@ -459,11 +488,7 @@ impl Editor {
                 self.set_cursor(p);
             }
             Key::Tab => {
-                let is_makefile = self
-                    .path
-                    .file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("makefile"));
-                let text = if is_makefile {
+                let text = if is_makefile(&self.path) {
                     "\t".to_string()
                 } else {
                     " ".repeat(tab() - screen_x(&self.buf.lines[row], col) % tab())
@@ -531,12 +556,7 @@ impl Editor {
                 self.last_search = q;
                 return self.find(false);
             }
-            Key::Backspace => {
-                q.pop();
-            }
-            Key::Char(c) => q.push(c),
-            Key::Paste(s) => q.extend(s.chars().filter(|c| !c.is_control())),
-            _ => {}
+            key => type_into(&mut q, key),
         }
         self.search = Some(q);
     }

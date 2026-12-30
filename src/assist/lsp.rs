@@ -77,7 +77,13 @@ fn read_message(r: &mut impl BufRead) -> Option<Value> {
 
 impl Client {
     fn start(program: &Path, root: &Path) -> Option<Client> {
-        let mut child = Command::new(program)
+        let mut command = Command::new(program);
+        // Its own process group, so Ctrl+C aimed at your program leaves it running.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x200);
+        let mut child = command
             .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -146,11 +152,10 @@ impl Client {
             } else if !self.ready && id == Some(1) {
                 self.ready = true;
                 let _ = self.send(r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
-                for (uri, doc) in &self.docs {
-                    let open = did_open(uri, doc);
-                    let _ = write!(self.stdin, "Content-Length: {}\r\n\r\n{open}", open.len());
+                let opens: Vec<String> = self.docs.iter().map(|(u, d)| did_open(u, d)).collect();
+                for open in opens {
+                    let _ = self.send(&open);
                 }
-                let _ = self.stdin.flush();
             } else if id.is_some() && id == self.wanted {
                 self.wanted = None;
                 answer = Some(msg);

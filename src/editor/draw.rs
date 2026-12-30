@@ -90,7 +90,16 @@ impl Editor {
             (_, _, Some(q)) => format!("Find: {q}"),
             _ => self.message.clone(),
         };
-        out.extend(bottom.chars().take(cols.saturating_sub(1)));
+        let bottom: Vec<char> = bottom.chars().filter(|c| !c.is_control()).collect();
+        let room = cols.saturating_sub(1);
+        // A long prompt shows its end, where the typing is; a message its start.
+        let skip = if self.prompting() {
+            bottom.len().saturating_sub(room)
+        } else {
+            0
+        };
+        let bottom = &bottom[skip..bottom.len().min(skip + room)];
+        out.extend(bottom);
         out.push_str("\x1b[K");
         if self.menu.is_some() {
             self.draw_menu(
@@ -103,7 +112,7 @@ impl Editor {
         }
         match &self.search {
             None if self.naming.is_some() || self.opening.is_some() || self.asking.is_some() => {
-                let x = screen_x(&bottom.chars().collect::<Vec<_>>(), bottom.chars().count()) + 1;
+                let x = screen_x(bottom, bottom.len()) + 1;
                 let _ = write!(out, "\x1b[{};{}H\x1b[?25h", rows, x.min(cols));
             }
             None if self.in_tree => {}

@@ -17,7 +17,7 @@ pub(super) struct CargoJob {
 impl Editor {
     /// The file or folder that Ctrl+K is about.
     fn library_target(&self) -> PathBuf {
-        if self.in_tree || self.path.as_os_str().is_empty() {
+        if self.in_tree || !self.has_file() {
             self.tree.target_dir()
         } else {
             std::path::absolute(&self.path).unwrap_or_else(|_| self.path.clone())
@@ -32,9 +32,9 @@ impl Editor {
             target
                 .parent()
                 .map(Path::to_path_buf)
-                .filter(|_| syntax::detect(&target.to_string_lossy()) == Lang::C)
+                .filter(|_| syntax::detect(&target) == Lang::C)
         };
-        let is_c = syntax::detect(&target.to_string_lossy()) == Lang::C;
+        let is_c = syntax::detect(&target) == Lang::C;
         match (libs::cargo_root(&target), c_folder) {
             (Some(root), _) if !is_c => {
                 self.asking = Some(Ask::Library {

@@ -44,6 +44,7 @@ struct Record {
 
 #[link(name = "kernel32")]
 extern "system" {
+    fn SetConsoleCtrlHandler(handler: extern "system" fn(u32) -> i32, add: i32) -> i32;
     fn GetLocalTime(t: *mut SystemTime);
     fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
     fn PeekConsoleInputW(h: Handle, rec: *mut Record, len: u32, read: *mut u32) -> i32;
@@ -83,6 +84,15 @@ pub fn restore(s: &Saved) {
         SetConsoleMode(GetStdHandle(STD_IN), s.0);
         SetConsoleMode(GetStdHandle(STD_OUT), s.1);
     }
+}
+
+extern "system" fn stay_open(event: u32) -> i32 {
+    (event <= 1) as i32 // Ctrl+C and Ctrl+Break are handled; closing still closes
+}
+
+/// Ctrl+C stops the compiler or your program, but not the editor.
+pub fn survive_ctrl_c() {
+    unsafe { SetConsoleCtrlHandler(stay_open, 1) };
 }
 
 pub fn size() -> (usize, usize) {

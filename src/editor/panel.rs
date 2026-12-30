@@ -4,7 +4,7 @@ use super::*;
 
 impl Editor {
     pub(super) fn toggle_tree(&mut self) {
-        if self.in_tree && !self.path.as_os_str().is_empty() {
+        if self.in_tree && self.has_file() {
             self.show_tree = false;
             self.in_tree = false;
         } else {
@@ -47,7 +47,7 @@ impl Editor {
                     }
                 }
             }
-            Key::Esc if !self.path.as_os_str().is_empty() => self.in_tree = false,
+            Key::Esc if self.has_file() => self.in_tree = false,
             _ => {}
         }
     }
@@ -74,12 +74,7 @@ impl Editor {
                 }
                 return;
             }
-            Key::Backspace => {
-                n.name.pop();
-            }
-            Key::Char(c) => n.name.push(c),
-            Key::Paste(s) => n.name.extend(s.chars().filter(|c| !c.is_control())),
-            _ => {}
+            key => type_into(&mut n.name, key),
         }
         self.naming = Some(n);
     }
@@ -113,12 +108,7 @@ impl Editor {
         match key {
             Key::Esc => return,
             Key::Enter => return self.open_folder(&typed),
-            Key::Backspace => {
-                typed.pop();
-            }
-            Key::Char(c) => typed.push(c),
-            Key::Paste(s) => typed.extend(s.chars().filter(|c| !c.is_control())),
-            _ => {}
+            key => type_into(&mut typed, key),
         }
         self.opening = Some(typed);
     }

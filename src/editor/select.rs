@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use super::{col_at, screen_x, tab, width, Editor};
+use super::{col_at, is_makefile, screen_x, tab, width, Editor};
 use crate::terminal;
 use crate::terminal::input::{Key, Mouse};
 use crate::text::buffer::{Line, Pos};
@@ -138,9 +138,14 @@ impl Editor {
     }
 
     fn indent(&mut self) {
+        let step = if is_makefile(&self.path) {
+            vec!['\t']
+        } else {
+            vec![' '; tab()]
+        };
         self.edit_block(|l| {
             if !l.is_empty() {
-                l.splice(0..0, std::iter::repeat_n(' ', tab()));
+                l.splice(0..0, step.iter().copied());
             }
         });
     }
@@ -321,11 +326,7 @@ impl Editor {
     }
 
     pub(super) fn handle_mouse(&mut self, m: Mouse) {
-        if self.naming.is_some()
-            || self.opening.is_some()
-            || self.asking.is_some()
-            || self.search.is_some()
-        {
+        if self.prompting() {
             return;
         }
         let (side, gutter, height) = self.layout;
@@ -359,11 +360,12 @@ impl Editor {
                     if m.y < height && i < self.tree.rows.len() {
                         self.tree.selected = i;
                         self.in_tree = true;
+                        self.menu = None; // or Enter would accept a suggestion
                         self.handle(Key::Enter);
                     }
                     return;
                 }
-                if over_tree || self.path.as_os_str().is_empty() || (press && m.y >= height) {
+                if over_tree || !self.has_file() || (press && m.y >= height) {
                     return;
                 }
                 self.menu = None;
@@ -435,6 +437,15 @@ mod tests {
         assert_eq!(e.buf.text(), "z");
         e.handle(Key::Ctrl('z'));
         assert_eq!(e.buf.text(), "a\n  b\nc");
+    }
+
+    #[test]
+    fn makefiles_indent_with_tabs() {
+        let mut e = editor("a\nb");
+        e.path = "Makefile".into();
+        e.handle(Key::Ctrl('a'));
+        e.handle(Key::Tab);
+        assert_eq!(e.buf.text(), "\ta\n\tb");
     }
 
     #[test]

@@ -131,7 +131,7 @@ impl Editor {
         for o in self
             .others
             .iter()
-            .filter(|o| syntax::detect(&o.path.to_string_lossy()) == self.lang)
+            .filter(|o| syntax::detect(&o.path) == self.lang)
         {
             if o.buf.dirty() {
                 self.servers.sync(self.lang, &o.path, o.buf.text());
@@ -162,6 +162,7 @@ impl Editor {
             || col < want.start
             || self.word_start() > want.start
             || self.in_tree
+            || self.prompting()
         {
             return;
         }

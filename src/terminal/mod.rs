@@ -40,7 +40,7 @@ impl Drop for RawMode {
     }
 }
 
-pub use sys::{read_input, size, wait_input};
+pub use sys::{read_input, size, survive_ctrl_c, wait_input};
 
 /// Local hour (0-23) and minute.
 pub fn time() -> (u32, u32) {

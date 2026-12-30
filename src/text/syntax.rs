@@ -1,5 +1,7 @@
 //! Small hand-written highlighter for Rust and C.
 
+use std::path::Path;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Lang {
     Rust,
@@ -41,8 +43,8 @@ pub fn keywords(lang: Lang) -> impl Iterator<Item = &'static str> {
     kw.split_whitespace().chain(ty.split_whitespace())
 }
 
-pub fn detect(name: &str) -> Lang {
-    match name.rsplit('.').next() {
+pub fn detect(path: &Path) -> Lang {
+    match path.extension().and_then(|e| e.to_str()) {
         Some("rs") => Lang::Rust,
         Some("c" | "h") => Lang::C,
         _ => Lang::Plain,

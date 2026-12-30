@@ -1,5 +1,8 @@
 //! The main loop, building and updating.
 
+use std::io::Read as _;
+use std::process::{Command, ExitStatus, Stdio};
+
 use super::files::Ask;
 use super::*;
 use crate::project::libs;
@@ -30,6 +33,7 @@ impl Editor {
     }
 
     pub fn run(&mut self) -> io::Result<()> {
+        terminal::survive_ctrl_c();
         let mut raw = terminal::RawMode::new()?;
         let mut parser = Parser::default();
         while !self.done {
@@ -44,39 +48,18 @@ impl Editor {
                     continue;
                 };
                 match key {
-                    Key::Ctrl('o')
-                        if self.search.is_none()
-                            && self.naming.is_none()
-                            && self.opening.is_none()
-                            && self.asking.is_none() =>
-                    {
-                        drop(raw); // the normal screen still holds the last output
-                        println!("\nPress Enter to return to the editor.");
-                        io::stdin().read_line(&mut String::new())?;
-                        raw = terminal::RawMode::new()?;
-                        self.draw()?;
+                    Key::Ctrl('o') if !self.prompting() => {
+                        raw = self.on_normal_screen(raw, |_| {
+                            println!("\nPress Enter to return to the editor.");
+                        })?;
                     }
-                    Key::F(5) | Key::Ctrl('b') | Key::F(6) | Key::Ctrl('r')
-                        if self.search.is_none()
-                            && self.naming.is_none()
-                            && self.opening.is_none()
-                            && self.asking.is_none() =>
-                    {
-                        let run = matches!(key, Key::F(6) | Key::Ctrl('r'));
-                        drop(raw); // give the normal screen to the compiler
-                        self.build(run);
-                        io::stdin().read_line(&mut String::new())?; // "press Enter"
-                        raw = terminal::RawMode::new()?;
-                        self.draw()?;
+                    Key::F(5 | 6) if !self.prompting() => {
+                        raw = self.on_normal_screen(raw, |e| e.build(key == Key::F(6)))?;
                     }
                     _ => self.handle(key),
                 }
                 if let Some(job) = self.pending.take() {
-                    drop(raw);
-                    self.run_cargo(job);
-                    io::stdin().read_line(&mut String::new())?;
-                    raw = terminal::RawMode::new()?;
-                    self.draw()?;
+                    raw = self.on_normal_screen(raw, |e| e.run_cargo(job))?;
                 }
                 if self.done {
                     break;
@@ -84,6 +67,21 @@ impl Editor {
             }
         }
         Ok(())
+    }
+
+    /// Leave the editor screen (which still holds the last output), do
+    /// something that prints, wait for Enter, and come back.
+    fn on_normal_screen(
+        &mut self,
+        raw: terminal::RawMode,
+        work: impl FnOnce(&mut Self),
+    ) -> io::Result<terminal::RawMode> {
+        drop(raw);
+        work(self);
+        io::stdin().read_line(&mut String::new())?;
+        let raw = terminal::RawMode::new()?;
+        self.draw()?;
+        Ok(raw)
     }
 
     /// Wait for a key, giving up when the screen needs redrawing anyway.
@@ -117,85 +115,52 @@ impl Editor {
             println!("{}\nPress Enter to return.", self.message);
             return;
         }
-        let Some(mut job) = build::job(self.lang, &self.path, run, &self.config.build) else {
+        let Some(job) = build::job(self.lang, &self.path, &self.config.build) else {
             println!("Only .rs and .c files can be built.\nPress Enter to return.");
             return;
         };
-        let cargo = job.command.get_program() == "cargo";
-        println!("\n----- building -----");
-        // Compiler messages go to stderr; capture them, leave stdout/stdin attached.
-        let result = job
-            .command
-            .current_dir(&job.dir)
-            .stderr(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::inherit())
-            .stdin(std::process::Stdio::inherit())
-            .spawn()
-            .and_then(|mut child| {
-                // Echo stderr as it arrives so prompts and progress stay visible.
-                let mut all = Vec::new();
-                if let Some(mut err) = child.stderr.take() {
-                    let mut chunk = [0u8; 4096];
-                    loop {
-                        let n = io::Read::read(&mut err, &mut chunk)?;
-                        if n == 0 {
-                            break;
-                        }
-                        io::stderr().write_all(&chunk[..n])?;
-                        all.extend_from_slice(&chunk[..n]);
-                    }
-                }
-                Ok((child.wait()?, String::from_utf8_lossy(&all).into_owned()))
-            });
-        match result {
-            Ok((status, errors)) => {
-                // The exe path below must be worked out from the file that was built.
-                let built = self.path.clone();
-                self.errors = build::errors(&errors, &job.dir);
-                if self.errors.is_empty() {
-                    self.message = if status.success() {
-                        "Finished OK".into()
-                    } else {
-                        format!("Failed: {status}")
-                    };
-                } else {
-                    self.show_error(0);
-                }
-                if !status.success() {
-                    if cargo {
-                        if let Some(name) = libs::missing_crate(&errors, &job.dir) {
-                            self.asking = Some(Ask::AddCrate {
-                                dir: job.dir.clone(),
-                                name,
-                            });
-                        }
-                    } else if libs::not_installed(&errors) {
-                        self.message = "A C library is not installed on this computer".into();
-                    }
-                }
-                if run && !cargo && status.success() {
-                    println!("----- program output -----");
-                    let _ = io::stdout().flush();
-                    let exe = build::output_of(&std::path::absolute(&built).unwrap_or_default());
-                    match std::process::Command::new(exe)
-                        .args(&self.config.build.run_args)
-                        .current_dir(&job.dir)
-                        .status()
-                    {
-                        Ok(s) => self.message = format!("Program ended: {s}"),
-                        Err(e) => self.message = format!("Could not run: {e}"),
-                    }
-                }
-            }
-            Err(e) => self.message = format!("Could not start the compiler: {e}"),
-        }
-        if !run && self.message == "Finished OK" {
-            self.message = "Built OK. F5 only builds: press F6 (or Ctrl+R) to run it.".into();
-        }
+        self.compile(job, run);
         println!(
             "\n----- {} -----\nPress Enter to return. Ctrl+O in the editor shows this again.",
             self.message
         );
+    }
+
+    /// Compile, note any errors, and run the program if asked to.
+    fn compile(&mut self, mut job: build::Job, run: bool) {
+        let cargo = job.build.get_program() == "cargo";
+        println!("\n----- building -----");
+        let (status, output) = match echo_errors(job.build.current_dir(&job.dir)) {
+            Ok(done) => done,
+            Err(e) => {
+                self.message = format!("Could not start the compiler: {e}");
+                return;
+            }
+        };
+        self.errors = build::errors(&output, &job.dir);
+        if !self.errors.is_empty() {
+            self.show_error(0);
+        } else if !status.success() {
+            self.message = format!("Failed: {status}");
+        }
+        if !status.success() {
+            if cargo {
+                if let Some(name) = libs::missing_crate(&output, &job.dir) {
+                    self.asking = Some(Ask::AddCrate { dir: job.dir, name });
+                }
+            } else if libs::not_installed(&output) {
+                self.message = "A C library is not installed on this computer".into();
+            }
+        } else if run {
+            println!("----- program output -----");
+            let _ = io::stdout().flush();
+            self.message = match job.run.current_dir(&job.dir).status() {
+                Ok(s) => format!("Program ended: {s}"),
+                Err(e) => format!("Could not run: {e}"),
+            };
+        } else if self.errors.is_empty() {
+            self.message = "Built OK. F5 only builds: press F6 (or Ctrl+R) to run it.".into();
+        }
     }
 
     pub(super) fn install_update(&mut self) {
@@ -214,4 +179,23 @@ impl Editor {
             Err(e) => format!("Update check failed: {e}"),
         };
     }
+}
+
+/// Run a compiler, showing its messages as they arrive and also keeping them.
+/// Its input and normal output stay attached to the terminal.
+fn echo_errors(command: &mut Command) -> io::Result<(ExitStatus, String)> {
+    let mut child = command.stderr(Stdio::piped()).spawn()?;
+    let mut all = Vec::new();
+    if let Some(mut errors) = child.stderr.take() {
+        let mut chunk = [0u8; 4096];
+        loop {
+            let n = errors.read(&mut chunk)?;
+            if n == 0 {
+                break;
+            }
+            io::stderr().write_all(&chunk[..n])?;
+            all.extend_from_slice(&chunk[..n]);
+        }
+    }
+    Ok((child.wait()?, String::from_utf8_lossy(&all).into_owned()))
 }

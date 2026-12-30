@@ -4,10 +4,10 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use super::{short, Editor, Parked};
+use super::{short, type_into, Editor, Parked};
 use crate::terminal::input::Key;
 use crate::text::buffer::Buffer;
-use crate::text::syntax::{self, Lang};
+use crate::text::syntax;
 
 const TRASH: &str = "Trash";
 
@@ -100,18 +100,6 @@ fn moved(to: &Path, rest: &Path) -> PathBuf {
         to.to_path_buf()
     } else {
         to.join(rest)
-    }
-}
-
-/// Editing a one-line answer.
-fn type_into(text: &mut String, key: Key) {
-    match key {
-        Key::Backspace => {
-            text.pop();
-        }
-        Key::Char(c) => text.push(c),
-        Key::Paste(s) => text.extend(s.chars().filter(|c| !c.is_control())),
-        _ => {}
     }
 }
 
@@ -233,7 +221,7 @@ impl Editor {
                 // Open files follow, so saving does not recreate the old one.
                 if let Some(rest) = inside(&self.path, from) {
                     self.path = moved(&to, &rest);
-                    self.lang = syntax::detect(&self.path.to_string_lossy());
+                    self.lang = syntax::detect(&self.path);
                 }
                 for o in &mut self.others {
                     if let Some(rest) = inside(&o.path, from) {
@@ -257,20 +245,13 @@ impl Editor {
         self.others.retain(|o| inside(&o.path, path).is_none());
         if inside(&self.path, path).is_some() {
             // Close it and show another open file, if there is one.
-            let next = self.others.pop().unwrap_or_else(|| Parked {
-                buf: Buffer::from_text(""),
-                path: PathBuf::new(),
-                cur: (0, 0),
-                top: 0,
-                left: 0,
-            });
+            let next = self
+                .others
+                .pop()
+                .unwrap_or_else(|| Parked::new(Buffer::from_text(""), PathBuf::new()));
             self.buf = next.buf;
             self.path = next.path;
-            self.lang = if self.path.as_os_str().is_empty() {
-                Lang::Plain
-            } else {
-                syntax::detect(&self.path.to_string_lossy())
-            };
+            self.lang = syntax::detect(&self.path);
             (self.top, self.left) = (next.top, next.left);
             self.anchor = None;
             self.column = None;
