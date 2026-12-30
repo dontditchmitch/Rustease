@@ -11,7 +11,8 @@ impl Editor {
             self.tree.refresh();
             self.show_tree = true;
             self.in_tree = true;
-            self.message = "n file  m folder  c Cargo project  r move  d delete  o open  h home".into();
+            self.message =
+                "n file  m folder  c Cargo project  r move  d delete  o open  h home".into();
         }
     }
 
@@ -32,7 +33,11 @@ impl Editor {
             Key::Char('d') | Key::Delete => self.ask_delete(),
             Key::Char('h') => self.tree = Tree::new(self.home.clone()),
             Key::Char(c @ ('n' | 'm')) => {
-                self.naming = Some(Naming { dir: self.tree.target_dir(), folder: c == 'm', name: String::new() });
+                self.naming = Some(Naming {
+                    dir: self.tree.target_dir(),
+                    folder: c == 'm',
+                    name: String::new(),
+                });
             }
             Key::Enter | Key::Right => {
                 if let Some(path) = self.tree.activate() {
@@ -48,7 +53,9 @@ impl Editor {
     }
 
     pub(super) fn handle_naming(&mut self, key: Key) {
-        let Some(mut n) = self.naming.take() else { return };
+        let Some(mut n) = self.naming.take() else {
+            return;
+        };
         match key {
             Key::Esc => return,
             Key::Enter => {
@@ -56,10 +63,13 @@ impl Editor {
                     Ok(path) if !n.folder => {
                         if self.switch_to(&path) {
                             self.in_tree = false;
-                            self.message = format!("Created {}", short(&path, &self.home).display());
+                            self.message =
+                                format!("Created {}", short(&path, &self.home).display());
                         }
                     }
-                    Ok(path) => self.message = format!("Created {}", short(&path, &self.home).display()),
+                    Ok(path) => {
+                        self.message = format!("Created {}", short(&path, &self.home).display())
+                    }
                     Err(e) => self.message = format!("Could not create: {e}"),
                 }
                 return;
@@ -82,7 +92,11 @@ impl Editor {
         }
         // A short name means a folder in the main folder, if there is one.
         let inside = self.home.join(typed);
-        let source = if inside.is_dir() { inside } else { PathBuf::from(typed) };
+        let source = if inside.is_dir() {
+            inside
+        } else {
+            PathBuf::from(typed)
+        };
         match home::import(&source, &self.home) {
             Ok((folder, note)) => {
                 self.tree = Tree::new(folder);
@@ -93,7 +107,9 @@ impl Editor {
     }
 
     pub(super) fn handle_opening(&mut self, key: Key) {
-        let Some(mut typed) = self.opening.take() else { return };
+        let Some(mut typed) = self.opening.take() else {
+            return;
+        };
         match key {
             Key::Esc => return,
             Key::Enter => return self.open_folder(&typed),

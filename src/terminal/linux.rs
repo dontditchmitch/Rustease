@@ -54,7 +54,12 @@ pub fn restore(t: &Saved) {
 }
 
 pub fn size() -> (usize, usize) {
-    let mut w = WinSize { row: 0, col: 0, x: 0, y: 0 };
+    let mut w = WinSize {
+        row: 0,
+        col: 0,
+        x: 0,
+        y: 0,
+    };
     let ok = unsafe { ioctl(1, 0x5413, &mut w as *mut WinSize) } == 0;
     if ok && w.row > 0 && w.col > 0 {
         (w.row as usize, w.col as usize)
@@ -74,7 +79,11 @@ pub fn local_time() -> (u32, u32) {
 
 /// True once input is waiting; false after `ms` milliseconds without any.
 pub fn wait_input(ms: u32) -> io::Result<bool> {
-    let mut fd = PollFd { fd: 0, events: 1, revents: 0 };
+    let mut fd = PollFd {
+        fd: 0,
+        events: 1,
+        revents: 0,
+    };
     match unsafe { poll(&mut fd, 1, ms as i32) } {
         0 => Ok(false),
         n if n > 0 => Ok(true),

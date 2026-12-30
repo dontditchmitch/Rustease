@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::text::buffer::Line;
 use crate::assist::lsp::Item;
+use crate::text::buffer::Line;
 use crate::text::syntax::{self, Lang};
 
 pub fn is_word(c: char) -> bool {
@@ -22,7 +22,13 @@ pub fn words<'a>(files: impl Iterator<Item = &'a [Line]>, lang: Lang) -> Vec<Ite
             }
         }
     }
-    set.into_iter().map(|w| Item { label: w.clone(), insert: w.clone(), filter: w }).collect()
+    set.into_iter()
+        .map(|w| Item {
+            label: w.clone(),
+            insert: w.clone(),
+            filter: w,
+        })
+        .collect()
 }
 
 /// How well `candidate` matches what was typed (lower is better). The first
@@ -59,7 +65,13 @@ pub struct Menu {
 
 impl Menu {
     pub fn new(items: Vec<Item>, start: usize, typed: &str, auto: bool) -> Self {
-        let mut m = Menu { items, shown: Vec::new(), selected: 0, start, auto };
+        let mut m = Menu {
+            items,
+            shown: Vec::new(),
+            selected: 0,
+            start,
+            auto,
+        };
         m.filter(typed);
         m
     }
@@ -93,9 +105,20 @@ mod tests {
 
     #[test]
     fn fuzzy_matching() {
-        let item = |w: &str| Item { label: w.into(), insert: w.into(), filter: w.into() };
-        let menu = Menu::new(vec![item("get_the_name"), item("target"), item("gtk")], 0, "gt", false);
-        let shown: Vec<&str> = (0..menu.shown.len()).map(|i| menu.item(i).label.as_str()).collect();
+        let item = |w: &str| Item {
+            label: w.into(),
+            insert: w.into(),
+            filter: w.into(),
+        };
+        let menu = Menu::new(
+            vec![item("get_the_name"), item("target"), item("gtk")],
+            0,
+            "gt",
+            false,
+        );
+        let shown: Vec<&str> = (0..menu.shown.len())
+            .map(|i| menu.item(i).label.as_str())
+            .collect();
         assert_eq!(shown, ["gtk", "get_the_name"]);
         assert_eq!(score("name", "am"), None);
     }

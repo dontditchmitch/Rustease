@@ -24,7 +24,10 @@ pub fn job(lang: Lang, file: &Path, run: bool, settings: &Build) -> Option<Job> 
     let full = std::path::absolute(file).ok()?;
     match lang {
         Lang::Rust => {
-            let root = full.ancestors().skip(1).find(|d| d.join("Cargo.toml").exists());
+            let root = full
+                .ancestors()
+                .skip(1)
+                .find(|d| d.join("Cargo.toml").exists());
             if let Some(root) = root {
                 let mut c = Command::new("cargo");
                 c.args([if run { "run" } else { "build" }, "--message-format=short"]);
@@ -34,7 +37,10 @@ pub fn job(lang: Lang, file: &Path, run: bool, settings: &Build) -> Option<Job> 
                 if run && !settings.run_args.is_empty() {
                     c.arg("--").args(&settings.run_args);
                 }
-                Some(Job { command: c, dir: root.to_path_buf() })
+                Some(Job {
+                    command: c,
+                    dir: root.to_path_buf(),
+                })
             } else {
                 let mut job = single("rustc", &["--error-format=short"], &full)?;
                 if settings.release {
@@ -60,7 +66,10 @@ pub fn job(lang: Lang, file: &Path, run: bool, settings: &Build) -> Option<Job> 
 fn single(compiler: &str, args: &[&str], full: &Path) -> Option<Job> {
     let mut c = Command::new(compiler);
     c.args(args).arg(full).arg("-o").arg(output_of(full));
-    Some(Job { command: c, dir: file_dir(full) })
+    Some(Job {
+        command: c,
+        dir: file_dir(full),
+    })
 }
 
 /// The program produced from a single source file.
@@ -78,11 +87,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rustease-err-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.c"), "").unwrap();
-        let out = "a.c: In function 'main':\na.c:4:12: error: 'oops' undeclared\na.c:9:1: warning: x\n\
+        let out =
+            "a.c: In function 'main':\na.c:4:12: error: 'oops' undeclared\na.c:9:1: warning: x\n\
                    a.c:7:2: error[E0425]: cannot find value `y`\n";
         let found = errors(out, &dir);
         assert_eq!(found.len(), 2);
-        assert_eq!((found[0].row, found[0].col, found[0].text.as_str()), (3, 11, "'oops' undeclared"));
+        assert_eq!(
+            (found[0].row, found[0].col, found[0].text.as_str()),
+            (3, 11, "'oops' undeclared")
+        );
         assert_eq!(found[1].text, "cannot find value `y`");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -94,7 +107,12 @@ mod tests {
         let file = dir.join("hello.rs");
         std::fs::write(&file, "fn main() { println!(\"Hello, world!\"); }").unwrap();
         let mut job = job(Lang::Rust, &file, true, &Build::default()).unwrap();
-        assert!(job.command.current_dir(&job.dir).status().unwrap().success());
+        assert!(job
+            .command
+            .current_dir(&job.dir)
+            .status()
+            .unwrap()
+            .success());
         let out = Command::new(output_of(&file)).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Hello, world!");
         std::fs::remove_dir_all(dir).unwrap();
@@ -122,7 +140,12 @@ pub fn errors(output: &str, dir: &Path) -> Vec<Problem> {
         // Skip past "error:" or "error[E0425]:" to the explanation.
         let text = l[end + 2..].split_once(": ").map_or(&l[end + 2..], |p| p.1);
         let text = text.chars().filter(|c| !c.is_control()).collect();
-        file.is_file().then(|| Problem { file, row: row.saturating_sub(1), col: col.saturating_sub(1), text })
+        file.is_file().then(|| Problem {
+            file,
+            row: row.saturating_sub(1),
+            col: col.saturating_sub(1),
+            text,
+        })
     };
     output.lines().filter_map(parse).collect()
 }

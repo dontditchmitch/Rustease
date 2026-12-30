@@ -10,17 +10,17 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use crate::config::Config;
 
-use crate::text::buffer::{Buffer, Pos};
 use crate::assist::complete::{self, is_word, Menu};
 use crate::assist::lsp::{Item, Servers};
 use crate::assist::tools;
-use crate::terminal::input::{Key, Parser};
-use crate::text::syntax::{self, Kind, Lang, State};
-use crate::project::tree::Tree;
-use crate::update::{self, Release};
 use crate::project::build::{self, Problem};
 use crate::project::home;
+use crate::project::tree::Tree;
 use crate::terminal;
+use crate::terminal::input::{Key, Parser};
+use crate::text::buffer::{Buffer, Pos};
+use crate::text::syntax::{self, Kind, Lang, State};
+use crate::update::{self, Release};
 
 mod completion;
 mod draw;
@@ -49,7 +49,9 @@ struct Parked {
 
 /// A path as shown on screen: starting at the main folder when it is inside it.
 fn short<'a>(path: &'a Path, home: &Path) -> &'a Path {
-    home.parent().and_then(|p| path.strip_prefix(p).ok()).unwrap_or(path)
+    home.parent()
+        .and_then(|p| path.strip_prefix(p).ok())
+        .unwrap_or(path)
 }
 
 struct Naming {
@@ -62,7 +64,12 @@ impl Naming {
     fn prompt(&self, home: &Path) -> String {
         let kind = if self.folder { "folder" } else { "file" };
         let dir = short(&self.dir, home);
-        format!("New {kind} in {}{}: {}", dir.display(), std::path::MAIN_SEPARATOR, self.name)
+        format!(
+            "New {kind} in {}{}: {}",
+            dir.display(),
+            std::path::MAIN_SEPARATOR,
+            self.name
+        )
     }
 }
 
@@ -81,14 +88,14 @@ pub struct Editor {
     want: Option<completion::Want>,
     menu: Option<Menu>,
     updates: Receiver<Release>,
-    update: Option<Release>, // a newer version that can be installed
-    naming: Option<Naming>, // Some while asking for a new file or folder name
-    opening: Option<String>, // Some while asking which folder to open
+    update: Option<Release>,    // a newer version that can be installed
+    naming: Option<Naming>,     // Some while asking for a new file or folder name
+    opening: Option<String>,    // Some while asking which folder to open
     asking: Option<files::Ask>, // Some while a question is on the bottom line
     pending: Option<libraries::CargoJob>,
     errors: Vec<Problem>, // from the last build
     error_at: usize,      // which one is being shown
-    home: PathBuf,           // the main folder; the file panel stays inside it
+    home: PathBuf,        // the main folder; the file panel stays inside it
     lang: Lang,
     cur: Pos,
     want_x: usize, // screen column to return to when moving up and down
@@ -102,7 +109,7 @@ pub struct Editor {
     anchor: Option<Pos>,            // where the selection started
     column: Option<(usize, usize)>, // several cursors: first row and screen column
     clipboard: String,
-    follow: bool, // scroll to keep the cursor visible
+    follow: bool,                  // scroll to keep the cursor visible
     layout: (usize, usize, usize), // file panel width, line number width, text rows
 }
 
@@ -111,8 +118,14 @@ fn width(c: char, x: usize) -> usize {
     match c {
         '\t' => tab() - x % tab(),
         // Japanese, Chinese, Korean and full-width forms use two columns.
-        '\u{1100}'..='\u{115F}' | '\u{2E80}'..='\u{A4CF}' | '\u{AC00}'..='\u{D7A3}' | '\u{F900}'..='\u{FAFF}'
-        | '\u{FE30}'..='\u{FE4F}' | '\u{FF00}'..='\u{FF60}' | '\u{FFE0}'..='\u{FFE6}' | '\u{20000}'..='\u{3FFFD}' => 2,
+        '\u{1100}'..='\u{115F}'
+        | '\u{2E80}'..='\u{A4CF}'
+        | '\u{AC00}'..='\u{D7A3}'
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{FE30}'..='\u{FE4F}'
+        | '\u{FF00}'..='\u{FF60}'
+        | '\u{FFE0}'..='\u{FFE6}'
+        | '\u{20000}'..='\u{3FFFD}' => 2,
         _ => 1,
     }
 }
@@ -163,7 +176,8 @@ impl Editor {
         if !note.is_empty() {
             ed.message = note;
         } else if ed.message.is_empty() {
-            ed.message = "^E files  ^S save  ^Q quit  ^F find  F5 build  F6 run  F9 settings".into();
+            ed.message =
+                "^E files  ^S save  ^Q quit  ^F find  F5 build  F6 run  F9 settings".into();
         }
         Ok(ed)
     }
@@ -219,7 +233,13 @@ impl Editor {
         let next = match self.others.iter().position(|o| same_file(path, &o.path)) {
             Some(i) => self.others.remove(i),
             None => match Buffer::open(path) {
-                Ok(buf) => Parked { buf, path: path.to_path_buf(), cur: (0, 0), top: 0, left: 0 },
+                Ok(buf) => Parked {
+                    buf,
+                    path: path.to_path_buf(),
+                    cur: (0, 0),
+                    top: 0,
+                    left: 0,
+                },
                 Err(e) => {
                     self.message = if e.kind() == io::ErrorKind::InvalidData {
                         "Not a text file".into()
@@ -298,7 +318,11 @@ impl Editor {
     }
 
     fn vertical(&mut self, delta: isize) {
-        let row = self.cur.0.saturating_add_signed(delta).min(self.buf.lines.len() - 1);
+        let row = self
+            .cur
+            .0
+            .saturating_add_signed(delta)
+            .min(self.buf.lines.len() - 1);
         self.cur = (row, col_at(&self.buf.lines[row], self.want_x));
     }
 
@@ -366,8 +390,13 @@ impl Editor {
             return self.ask_library();
         }
         if key == Key::F(4) {
-            let found = |name| tools::find(name).map_or("not found".into(), |p| p.display().to_string());
-            self.message = format!("rust-analyzer: {}  |  clangd: {}", found("rust-analyzer"), found("clangd"));
+            let found =
+                |name| tools::find(name).map_or("not found".into(), |p| p.display().to_string());
+            self.message = format!(
+                "rust-analyzer: {}  |  clangd: {}",
+                found("rust-analyzer"),
+                found("clangd")
+            );
             return;
         }
         if key == Key::F(9) {
@@ -395,7 +424,10 @@ impl Editor {
             Key::Ctrl('q') => {
                 if self.unsaved() > 0 && !self.quit_armed {
                     self.quit_armed = true;
-                    self.message = format!("{} unsaved file(s)! ^Q again to discard, or save with ^S.", self.unsaved());
+                    self.message = format!(
+                        "{} unsaved file(s)! ^Q again to discard, or save with ^S.",
+                        self.unsaved()
+                    );
                 } else {
                     self.done = true;
                 }
@@ -427,7 +459,10 @@ impl Editor {
                 self.set_cursor(p);
             }
             Key::Tab => {
-                let is_makefile = self.path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("makefile"));
+                let is_makefile = self
+                    .path
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("makefile"));
                 let text = if is_makefile {
                     "\t".to_string()
                 } else {
@@ -438,7 +473,10 @@ impl Editor {
             }
             Key::Enter => {
                 let line = &self.buf.lines[row];
-                let mut indent: String = line[..col].iter().take_while(|c| **c == ' ' || **c == '\t').collect();
+                let mut indent: String = line[..col]
+                    .iter()
+                    .take_while(|c| **c == ' ' || **c == '\t')
+                    .collect();
                 let opens = line[..col].iter().rev().find(|c| !c.is_whitespace()) == Some(&'{');
                 let closes = line.get(col) == Some(&'}');
                 let outer = indent.clone();
@@ -471,15 +509,22 @@ impl Editor {
                     self.buf.delete(self.cur, (row + 1, 0), self.cur);
                 }
             }
-            Key::Left | Key::Right | Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End => {
-                self.move_cursor(&key)
-            }
+            Key::Left
+            | Key::Right
+            | Key::Up
+            | Key::Down
+            | Key::PageUp
+            | Key::PageDown
+            | Key::Home
+            | Key::End => self.move_cursor(&key),
             _ => {}
         }
     }
 
     fn handle_search(&mut self, key: Key) {
-        let Some(mut q) = self.search.take() else { return };
+        let Some(mut q) = self.search.take() else {
+            return;
+        };
         match key {
             Key::Esc => return,
             Key::Enter => {
@@ -505,7 +550,11 @@ impl Editor {
         let total = self.buf.lines.len();
         for step in 0..=total {
             let row = (self.cur.0 + step) % total;
-            let from = if step == 0 { self.cur.1 + skip as usize } else { 0 };
+            let from = if step == 0 {
+                self.cur.1 + skip as usize
+            } else {
+                0
+            };
             let line = &self.buf.lines[row];
             if let Some(col) = (from..line.len()).find(|&c| line[c..].starts_with(&q)) {
                 self.set_cursor((row, col));
@@ -515,7 +564,6 @@ impl Editor {
         }
         self.message = format!("Not found: {}", self.last_search);
     }
-
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

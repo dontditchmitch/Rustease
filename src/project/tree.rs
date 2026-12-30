@@ -22,7 +22,13 @@ pub struct Tree {
 
 impl Tree {
     pub fn new(root: PathBuf) -> Self {
-        let mut t = Tree { root, rows: Vec::new(), selected: 0, top: 0, open: HashSet::new() };
+        let mut t = Tree {
+            root,
+            rows: Vec::new(),
+            selected: 0,
+            top: 0,
+            open: HashSet::new(),
+        };
         t.refresh();
         t
     }
@@ -42,14 +48,25 @@ impl Tree {
         let Ok(read) = fs::read_dir(dir) else { return };
         let mut items: Vec<(bool, String, PathBuf)> = read
             .flatten()
-            .map(|e| (e.path().is_dir(), e.file_name().to_string_lossy().into_owned(), e.path()))
+            .map(|e| {
+                (
+                    e.path().is_dir(),
+                    e.file_name().to_string_lossy().into_owned(),
+                    e.path(),
+                )
+            })
             .filter(|(_, name, _)| name != ".git")
             .collect();
         // Folders first, then by name ignoring case.
         items.sort_by_key(|(is_dir, name, _)| (!is_dir, name.to_lowercase()));
         for (is_dir, name, path) in items {
             let expand = is_dir && self.open.contains(&path);
-            self.rows.push(Entry { path: path.clone(), name, depth, is_dir });
+            self.rows.push(Entry {
+                path: path.clone(),
+                name,
+                depth,
+                is_dir,
+            });
             if expand {
                 self.list(&path, depth + 1);
             }
@@ -70,8 +87,14 @@ impl Tree {
     /// Never overwrites something that already exists.
     pub fn create(&mut self, dir: &Path, name: &str, folder: bool) -> io::Result<PathBuf> {
         let relative = Path::new(name);
-        if name.is_empty() || !relative.components().all(|c| matches!(c, Component::Normal(_))) {
-            return Err(io::Error::other("use a plain name such as notes.txt or src/util.rs"));
+        if name.is_empty()
+            || !relative
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+        {
+            return Err(io::Error::other(
+                "use a plain name such as notes.txt or src/util.rs",
+            ));
         }
         let path = dir.join(relative);
         if path.exists() {
@@ -103,7 +126,10 @@ impl Tree {
     }
 
     pub fn step(&mut self, delta: isize) {
-        self.selected = self.selected.saturating_add_signed(delta).min(self.rows.len().saturating_sub(1));
+        self.selected = self
+            .selected
+            .saturating_add_signed(delta)
+            .min(self.rows.len().saturating_sub(1));
     }
 
     /// Enter: open or close a folder, or return the chosen file.
@@ -122,17 +148,24 @@ impl Tree {
 
     /// Left arrow: close this folder, or jump to the folder that holds this item.
     pub fn collapse(&mut self) {
-        let Some(e) = self.rows.get(self.selected) else { return };
+        let Some(e) = self.rows.get(self.selected) else {
+            return;
+        };
         if e.is_dir && self.open.remove(&e.path.clone()) {
             self.refresh();
-        } else if let Some(i) = self.rows[..self.selected].iter().rposition(|p| p.depth < e.depth) {
+        } else if let Some(i) = self.rows[..self.selected]
+            .iter()
+            .rposition(|p| p.depth < e.depth)
+        {
             self.selected = i;
         }
     }
 
     /// Backspace: show the folder above the current root.
     pub fn go_up(&mut self) {
-        let Ok(full) = std::path::absolute(&self.root) else { return };
+        let Ok(full) = std::path::absolute(&self.root) else {
+            return;
+        };
         if let Some(parent) = full.parent() {
             *self = Tree::new(parent.to_path_buf());
         }
@@ -150,7 +183,10 @@ mod tests {
         fs::write(dir.join("src/a.rs"), "").unwrap();
         fs::write(dir.join("B.txt"), "").unwrap();
         let mut t = Tree::new(dir.clone());
-        assert_eq!(t.rows.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["src", "B.txt"]);
+        assert_eq!(
+            t.rows.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["src", "B.txt"]
+        );
         assert!(t.activate().is_none());
         t.step(1);
         assert_eq!(t.activate(), Some(dir.join("src").join("a.rs")));

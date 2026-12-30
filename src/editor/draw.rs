@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 impl Editor {
     /// The time as the settings want it; empty when the clock is off.
     pub(super) fn clock_text(&self) -> String {
@@ -23,10 +22,16 @@ impl Editor {
         if self.tree.selected < self.tree.top && self.follow {
             self.tree.top = self.tree.selected;
         }
-        self.tree.top = self.tree.top.max((self.tree.selected + 1).saturating_sub(height));
+        self.tree.top = self
+            .tree
+            .top
+            .max((self.tree.selected + 1).saturating_sub(height));
         let cx = screen_x(&self.buf.lines[self.cur.0], self.cur.1);
         if self.follow {
-            self.top = self.top.min(self.cur.0).max((self.cur.0 + 1).saturating_sub(height));
+            self.top = self
+                .top
+                .min(self.cur.0)
+                .max((self.cur.0 + 1).saturating_sub(height));
         }
         self.left = self.left.min(cx).max((cx + 2).saturating_sub(text_w));
 
@@ -50,7 +55,12 @@ impl Editor {
         }
 
         let shown = short(&self.path, &self.home);
-        let name: String = shown.display().to_string().chars().filter(|c| !c.is_control()).collect();
+        let name: String = shown
+            .display()
+            .to_string()
+            .chars()
+            .filter(|c| !c.is_control())
+            .collect();
         let status = format!(
             " {}{}  {:?}  Ln {}, Col {}",
             name,
@@ -61,7 +71,11 @@ impl Editor {
         );
         // The clock sits at the right end of the status bar.
         let clock = self.clock_text();
-        let clock = if clock.is_empty() { clock } else { format!(" {clock} ") };
+        let clock = if clock.is_empty() {
+            clock
+        } else {
+            format!(" {clock} ")
+        };
         let room = cols.saturating_sub(clock.len());
         let status: String = status.chars().take(room).collect();
         let clock: String = clock.chars().take(cols).collect();
@@ -79,7 +93,13 @@ impl Editor {
         out.extend(bottom.chars().take(cols.saturating_sub(1)));
         out.push_str("\x1b[K");
         if self.menu.is_some() {
-            self.draw_menu(&mut out, self.cur.0.saturating_sub(self.top), side + gutter + cx - self.left, height, cols);
+            self.draw_menu(
+                &mut out,
+                self.cur.0.saturating_sub(self.top),
+                side + gutter + cx - self.left,
+                height,
+                cols,
+            );
         }
         match &self.search {
             None if self.naming.is_some() || self.opening.is_some() || self.asking.is_some() => {
@@ -93,7 +113,12 @@ impl Editor {
             }
             None if self.cur.0 < self.top || self.cur.0 >= self.top + height => {}
             None => {
-                let _ = write!(out, "\x1b[{};{}H\x1b[?25h", self.cur.0 - self.top + 1, side + gutter + cx - self.left + 1);
+                let _ = write!(
+                    out,
+                    "\x1b[{};{}H\x1b[?25h",
+                    self.cur.0 - self.top + 1,
+                    side + gutter + cx - self.left + 1
+                );
             }
         }
         let mut so = io::stdout().lock();
@@ -101,26 +126,49 @@ impl Editor {
         so.flush()
     }
 
-    pub(super) fn draw_line(&self, out: &mut String, row: usize, line: &[char], state: State, gutter: usize, text_w: usize) -> State {
+    pub(super) fn draw_line(
+        &self,
+        out: &mut String,
+        row: usize,
+        line: &[char],
+        state: State,
+        gutter: usize,
+        text_w: usize,
+    ) -> State {
         let current = row == self.cur.0 && !self.in_tree;
         let selection = self.selection();
-        let selected = |col: usize| selection.is_some_and(|(a, b)| (row, col) >= a && (row, col) < b);
+        let selected =
+            |col: usize| selection.is_some_and(|(a, b)| (row, col) >= a && (row, col) < b);
         // Screen column of an extra cursor on this row.
         let extra = self
             .column
-            .filter(|&(first, _)| row != self.cur.0 && row >= first.min(self.cur.0) && row <= first.max(self.cur.0))
+            .filter(|&(first, _)| {
+                row != self.cur.0 && row >= first.min(self.cur.0) && row <= first.max(self.cur.0)
+            })
             .map(|c| c.1);
         let highlight = current && selection.is_none() && self.config.line_highlight;
-        let base = if highlight { self.config.line_background.as_str() } else { "" };
+        let base = if highlight {
+            self.config.line_background.as_str()
+        } else {
+            ""
+        };
         let selection_bg = self.config.selection_background.as_str();
         // Lines the last build complained about get a red number.
-        let failed = self.errors.iter().any(|e| e.row == row && same_file(&e.file, &self.path));
+        let failed = self
+            .errors
+            .iter()
+            .any(|e| e.row == row && same_file(&e.file, &self.path));
         let number = match (failed, current) {
             (true, _) => "\x1b[1;97;41m",
             (false, true) => "\x1b[1;37m",
             (false, false) => "\x1b[90m",
         };
-        let _ = write!(out, "{base}{number}{:>w$} \x1b[0m{base}", row + 1, w = gutter - 1);
+        let _ = write!(
+            out,
+            "{base}{number}{:>w$} \x1b[0m{base}",
+            row + 1,
+            w = gutter - 1
+        );
 
         let (kinds, next) = syntax::highlight(self.lang, line, state);
         let (mut x, mut last) = (0, (Kind::Normal, base));
@@ -198,22 +246,55 @@ impl Editor {
         } else {
             ""
         };
-        let _ = write!(out, "{style}{text}{:pad$}\x1b[0m\x1b[90m│\x1b[0m", "", pad = w - x);
+        let _ = write!(
+            out,
+            "{style}{text}{:pad$}\x1b[0m\x1b[90m│\x1b[0m",
+            "",
+            pad = w - x
+        );
     }
 
-    pub(super) fn draw_menu(&self, out: &mut String, row: usize, col: usize, height: usize, cols: usize) {
+    pub(super) fn draw_menu(
+        &self,
+        out: &mut String,
+        row: usize,
+        col: usize,
+        height: usize,
+        cols: usize,
+    ) {
         let Some(menu) = &self.menu else { return };
         let count = menu.shown.len().min(8).min(height);
         let first = (menu.selected + 1).saturating_sub(count);
-        let labels: Vec<&str> = (first..first + count).map(|i| menu.item(i).label.as_str()).collect();
-        let w = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0).clamp(10, 40).min(cols.saturating_sub(2));
+        let labels: Vec<&str> = (first..first + count)
+            .map(|i| menu.item(i).label.as_str())
+            .collect();
+        let w = labels
+            .iter()
+            .map(|l| l.chars().count())
+            .max()
+            .unwrap_or(0)
+            .clamp(10, 40)
+            .min(cols.saturating_sub(2));
         // Below the cursor if it fits, otherwise above.
-        let y = if row + count < height { row + 1 } else { row.saturating_sub(count) };
+        let y = if row + count < height {
+            row + 1
+        } else {
+            row.saturating_sub(count)
+        };
         let x = col.min(cols.saturating_sub(w + 2));
         for (i, label) in labels.iter().enumerate() {
             let text: String = label.chars().filter(|c| !c.is_control()).take(w).collect();
-            let style = if first + i == menu.selected { "\x1b[30;46m" } else { "\x1b[37;100m" };
-            let _ = write!(out, "\x1b[{};{}H{style} {text:<w$} \x1b[0m", y + i + 1, x + 1);
+            let style = if first + i == menu.selected {
+                "\x1b[30;46m"
+            } else {
+                "\x1b[37;100m"
+            };
+            let _ = write!(
+                out,
+                "\x1b[{};{}H{style} {text:<w$} \x1b[0m",
+                y + i + 1,
+                x + 1
+            );
         }
     }
 }

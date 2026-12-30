@@ -8,9 +8,16 @@ const LIMIT: u32 = 20_000; // refuse to copy anything bigger than this many item
 
 /// RUSTEASE_HOME if set, otherwise "RusteaseProjects" in the user's folder.
 pub fn dir() -> io::Result<PathBuf> {
-    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let var = |name| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     let path = var("RUSTEASE_HOME")
-        .or_else(|| var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| h.join("RusteaseProjects")))
+        .or_else(|| {
+            var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+                .map(|h| h.join("RusteaseProjects"))
+        })
         .ok_or_else(|| io::Error::other("could not find your user folder; set RUSTEASE_HOME"))?;
     fs::create_dir_all(&path)?;
     std::path::absolute(path)
@@ -28,13 +35,20 @@ pub fn import(source: &Path, home: &Path) -> io::Result<(PathBuf, String)> {
         return Ok((home.join(inside), String::new()));
     }
     if base.starts_with(&from) {
-        return Err(io::Error::other("that folder contains the main folder, so it cannot be copied into it"));
+        return Err(io::Error::other(
+            "that folder contains the main folder, so it cannot be copied into it",
+        ));
     }
-    let name = from.file_name().ok_or_else(|| io::Error::other("a whole drive cannot be copied"))?;
+    let name = from
+        .file_name()
+        .ok_or_else(|| io::Error::other("a whole drive cannot be copied"))?;
     let dest = home.join(name);
     let shown = name.to_string_lossy().into_owned();
     if dest.exists() {
-        return Ok((dest, format!("Opened the {shown} already in your main folder (not copied again)")));
+        return Ok((
+            dest,
+            format!("Opened the {shown} already in your main folder (not copied again)"),
+        ));
     }
     // Copy under a temporary name so a failure cannot leave half a project.
     let partial = home.join(format!(".{shown}.partial"));
@@ -44,7 +58,10 @@ pub fn import(source: &Path, home: &Path) -> io::Result<(PathBuf, String)> {
         let _ = fs::remove_dir_all(&partial);
         return Err(e);
     }
-    Ok((dest, format!("Copied {shown} into your main folder; the original is unchanged")))
+    Ok((
+        dest,
+        format!("Copied {shown} into your main folder; the original is unchanged"),
+    ))
 }
 
 fn copy(from: &Path, to: &Path, count: &mut u32) -> io::Result<()> {

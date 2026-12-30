@@ -29,13 +29,31 @@ impl Editor {
         let c_folder = if target.is_dir() {
             Some(target.clone()).filter(|d| has_c_files(d))
         } else {
-            target.parent().map(Path::to_path_buf).filter(|_| syntax::detect(&target.to_string_lossy()) == Lang::C)
+            target
+                .parent()
+                .map(Path::to_path_buf)
+                .filter(|_| syntax::detect(&target.to_string_lossy()) == Lang::C)
         };
         let is_c = syntax::detect(&target.to_string_lossy()) == Lang::C;
         match (libs::cargo_root(&target), c_folder) {
-            (Some(root), _) if !is_c => self.asking = Some(Ask::Library { dir: root, c: false, text: "add ".into() }),
-            (_, Some(dir)) => self.asking = Some(Ask::Library { dir, c: true, text: "add ".into() }),
-            _ => self.message = "Open a .c file or a Cargo project first (c in the file panel makes one)".into(),
+            (Some(root), _) if !is_c => {
+                self.asking = Some(Ask::Library {
+                    dir: root,
+                    c: false,
+                    text: "add ".into(),
+                })
+            }
+            (_, Some(dir)) => {
+                self.asking = Some(Ask::Library {
+                    dir,
+                    c: true,
+                    text: "add ".into(),
+                })
+            }
+            _ => {
+                self.message =
+                    "Open a .c file or a Cargo project first (c in the file panel makes one)".into()
+            }
         }
     }
 
@@ -53,7 +71,11 @@ impl Editor {
             self.message = "Type: add NAME or remove NAME".into();
             return;
         }
-        self.pending = Some(CargoJob { dir, args, open: None });
+        self.pending = Some(CargoJob {
+            dir,
+            args,
+            open: None,
+        });
     }
 
     pub(super) fn ask_project(&mut self) {
@@ -62,7 +84,10 @@ impl Editor {
             self.message = "You are inside a Cargo project; select a folder outside it".into();
             return;
         }
-        self.asking = Some(Ask::Project { dir, text: String::new() });
+        self.asking = Some(Ask::Project {
+            dir,
+            text: String::new(),
+        });
     }
 
     /// `text` is a name, optionally followed by --lib.
@@ -71,7 +96,9 @@ impl Editor {
         let (name, lib) = match words[..] {
             [name] => (name, false),
             [name, "--lib"] | ["--lib", name] => (name, true),
-            _ => return self.message = "Type a name without spaces, and --lib for a library".into(),
+            _ => {
+                return self.message = "Type a name without spaces, and --lib for a library".into()
+            }
         };
         if name.starts_with('-') || name.contains(['/', '\\']) || dir.join(name).exists() {
             self.message = "Choose a new, plain name".into();
@@ -81,8 +108,15 @@ impl Editor {
         if lib {
             args.push("--lib".into());
         }
-        let open = dir.join(name).join("src").join(if lib { "lib.rs" } else { "main.rs" });
-        self.pending = Some(CargoJob { dir, args, open: Some(open) });
+        let open = dir
+            .join(name)
+            .join("src")
+            .join(if lib { "lib.rs" } else { "main.rs" });
+        self.pending = Some(CargoJob {
+            dir,
+            args,
+            open: Some(open),
+        });
     }
 
     /// Run with the normal screen showing, so cargo's output is visible.
@@ -95,7 +129,10 @@ impl Editor {
         println!("\n----- cargo {} -----", job.args.join(" "));
         // The language server must reread the project afterwards.
         self.servers.restart();
-        let status = Command::new("cargo").args(&job.args).current_dir(&job.dir).status();
+        let status = Command::new("cargo")
+            .args(&job.args)
+            .current_dir(&job.dir)
+            .status();
         self.message = match status {
             Ok(s) if s.success() => format!("cargo {} finished", job.args[0]),
             Ok(s) => format!("cargo {} failed: {s}", job.args[0]),
@@ -114,7 +151,8 @@ impl Editor {
 
     /// Read a file again after another program changed it.
     fn reload(&mut self, file: &Path) {
-        let open = std::iter::once((&self.path, &mut self.buf)).chain(self.others.iter_mut().map(|o| (&o.path, &mut o.buf)));
+        let open = std::iter::once((&self.path, &mut self.buf))
+            .chain(self.others.iter_mut().map(|o| (&o.path, &mut o.buf)));
         for (path, buf) in open {
             if same_file(file, path) {
                 if let Ok(fresh) = Buffer::open(path) {

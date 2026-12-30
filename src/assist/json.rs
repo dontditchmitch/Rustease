@@ -144,7 +144,9 @@ fn value(p: &mut Parser, depth: u32) -> Option<Value> {
         }
         _ => {
             let rest = &p.s[p.i..];
-            let end = rest.find(|c: char| ",]} \t\r\n".contains(c)).unwrap_or(rest.len());
+            let end = rest
+                .find(|c: char| ",]} \t\r\n".contains(c))
+                .unwrap_or(rest.len());
             p.i += end;
             match &rest[..end] {
                 "null" => Value::Null,

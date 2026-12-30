@@ -118,7 +118,9 @@ pub fn wait_input(ms: u32) -> io::Result<bool> {
             // Shift, Ctrl, Alt, Caps Lock, Windows keys, Num and Scroll Lock.
             let modifier = matches!(rec.key, 0x10..=0x12 | 0x14 | 0x5B | 0x5C | 0x90 | 0x91);
             let is_key = rec.kind == 1;
-            if is_key && ((rec.down != 0 && (rec.ch != 0 || !modifier)) || rec.ch != 0 && rec.key == 0x12) {
+            if is_key
+                && ((rec.down != 0 && (rec.ch != 0 || !modifier)) || rec.ch != 0 && rec.key == 0x12)
+            {
                 return Ok(true);
             }
             // Key releases, focus and resize events carry no text: discard,
@@ -138,7 +140,13 @@ pub fn read_input() -> io::Result<String> {
     loop {
         let mut n = 0;
         let ok = unsafe {
-            ReadConsoleW(GetStdHandle(STD_IN), buf.as_mut_ptr(), buf.len() as u32, &mut n, std::ptr::null_mut())
+            ReadConsoleW(
+                GetStdHandle(STD_IN),
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
         };
         if ok == 0 {
             return Err(io::Error::last_os_error());
@@ -146,7 +154,9 @@ pub fn read_input() -> io::Result<String> {
         data.extend_from_slice(&buf[..n as usize]);
         // Wait for the second half of a surrogate pair.
         match data.last() {
-            Some(&u) if !(0xD800..0xDC00).contains(&u) => return Ok(String::from_utf16_lossy(&data)),
+            Some(&u) if !(0xD800..0xDC00).contains(&u) => {
+                return Ok(String::from_utf16_lossy(&data))
+            }
             _ => continue,
         }
     }

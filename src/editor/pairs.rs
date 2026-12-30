@@ -16,7 +16,9 @@ fn closer(c: char) -> Option<char> {
 impl Editor {
     /// Put a pair around the selection. False if `c` does not open a pair.
     pub(super) fn surround(&mut self, c: char) -> bool {
-        let (Some((from, to)), Some(close)) = (self.selection(), closer(c)) else { return false };
+        let (Some((from, to)), Some(close)) = (self.selection(), closer(c)) else {
+            return false;
+        };
         let last = to.0 - from.0;
         let mut new = self.buf.lines[from.0..=to.0].to_vec();
         new[last].insert(to.1, close); // the end first, so `from.1` stays right
@@ -47,9 +49,15 @@ impl Editor {
         let wanted = match c {
             '(' | '[' | '{' => room,
             // Not after a letter (don't), an escape, or a quote.
-            '"' => room && self.lang != Lang::Plain && !prev.is_some_and(|p| is_word(p) || p == '\\' || p == '"'),
+            '"' => {
+                room && self.lang != Lang::Plain
+                    && !prev.is_some_and(|p| is_word(p) || p == '\\' || p == '"')
+            }
             // In Rust a single quote is usually a lifetime.
-            '\'' => room && self.lang == Lang::C && !prev.is_some_and(|p| is_word(p) || p == '\\' || p == '\''),
+            '\'' => {
+                room && self.lang == Lang::C
+                    && !prev.is_some_and(|p| is_word(p) || p == '\\' || p == '\'')
+            }
             _ => false,
         };
         let text: String = match closer(c).filter(|_| wanted && self.config.auto_pairs) {
@@ -82,7 +90,11 @@ mod tests {
         e.path = "t.rs".into();
         e.lang = Lang::Rust;
         for c in keys.chars() {
-            e.handle(if c == '<' { Key::Backspace } else { Key::Char(c) });
+            e.handle(if c == '<' {
+                Key::Backspace
+            } else {
+                Key::Char(c)
+            });
         }
         (e.buf.text(), e.cur.1)
     }

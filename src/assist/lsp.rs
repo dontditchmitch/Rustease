@@ -41,7 +41,11 @@ impl Drop for Client {
 pub fn uri(path: &Path) -> String {
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let text = full.to_string_lossy().replace('\\', "/");
-    let mut out = String::from(if text.starts_with('/') { "file://" } else { "file:///" });
+    let mut out = String::from(if text.starts_with('/') {
+        "file://"
+    } else {
+        "file:///"
+    });
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || b"/-_.~:".contains(&b) {
             out.push(b as char);
@@ -91,7 +95,15 @@ impl Client {
                 }
             }
         });
-        let mut c = Client { child, stdin, rx, next_id: 1, ready: false, wanted: None, docs: HashMap::new() };
+        let mut c = Client {
+            child,
+            stdin,
+            rx,
+            next_id: 1,
+            ready: false,
+            wanted: None,
+            docs: HashMap::new(),
+        };
         let params = format!(
             r#"{{"processId":{},"rootUri":{},"capabilities":{{"textDocument":{{"completion":{{"completionItem":{{"snippetSupport":false}}}}}}}}}}"#,
             std::process::id(),
@@ -109,7 +121,9 @@ impl Client {
     fn request(&mut self, method: &str, params: &str) -> io::Result<u32> {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{params}}}"#))?;
+        self.send(&format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{params}}}"#
+        ))?;
         Ok(id)
     }
 
@@ -151,12 +165,17 @@ impl Client {
             Some(Value::Str(s)) => quote(s),
             _ => return Ok(()),
         };
-        let items = msg.get("params").and_then(|p| p.get("items")).and_then(Value::arr);
+        let items = msg
+            .get("params")
+            .and_then(|p| p.get("items"))
+            .and_then(Value::arr);
         let result = match items {
             Some(a) => format!("[{}]", vec!["null"; a.len()].join(",")),
             None => "null".into(),
         };
-        self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#))
+        self.send(&format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#
+        ))
     }
 
     /// Remember the text, and pass it on once the server is ready.
@@ -178,7 +197,11 @@ impl Client {
                 }
             }
             None => {
-                let doc = Doc { version: 1, lang, text };
+                let doc = Doc {
+                    version: 1,
+                    lang,
+                    text,
+                };
                 if self.ready {
                     self.send(&did_open(&u, &doc))?;
                 }
@@ -201,17 +224,32 @@ fn did_open(uri: &str, doc: &Doc) -> String {
 
 /// The suggestions in a completion reply, best first.
 fn items(reply: &Value) -> Vec<Item> {
-    let Some(result) = reply.get("result") else { return Vec::new() };
-    let list = result.arr().or_else(|| result.get("items").and_then(Value::arr)).unwrap_or(&[]);
+    let Some(result) = reply.get("result") else {
+        return Vec::new();
+    };
+    let list = result
+        .arr()
+        .or_else(|| result.get("items").and_then(Value::arr))
+        .unwrap_or(&[]);
     let mut items: Vec<(&str, Item)> = list
         .iter()
         .filter_map(|v| {
             let text = |k| v.get(k).and_then(Value::str);
             let label = text("label")?.trim();
-            let edit = v.get("textEdit").and_then(|e| e.get("newText")).and_then(Value::str);
+            let edit = v
+                .get("textEdit")
+                .and_then(|e| e.get("newText"))
+                .and_then(Value::str);
             let insert = edit.or(text("insertText")).unwrap_or(label).to_string();
             let filter = text("filterText").unwrap_or(label).to_string();
-            Some((text("sortText").unwrap_or(label), Item { label: label.to_string(), insert, filter }))
+            Some((
+                text("sortText").unwrap_or(label),
+                Item {
+                    label: label.to_string(),
+                    insert,
+                    filter,
+                },
+            ))
         })
         .collect();
     items.sort_by(|a, b| a.0.cmp(b.0));
@@ -227,7 +265,10 @@ pub struct Servers {
 
 fn root(lang: Lang, path: &Path) -> Option<PathBuf> {
     let full = std::path::absolute(path).ok()?;
-    let project = full.ancestors().skip(1).find(|d| d.join("Cargo.toml").exists() && lang == Lang::Rust);
+    let project = full
+        .ancestors()
+        .skip(1)
+        .find(|d| d.join("Cargo.toml").exists() && lang == Lang::Rust);
     Some(project.or_else(|| full.parent())?.to_path_buf())
 }
 
@@ -244,7 +285,10 @@ impl Servers {
     fn client(&mut self, lang: Lang, path: &Path) -> Option<&mut Client> {
         let program = &self.programs.iter().find(|p| p.0 == lang)?.1;
         let key = (lang, root(lang, path)?);
-        self.clients.entry(key).or_insert_with_key(|(_, root)| Client::start(program, root)).as_mut()
+        self.clients
+            .entry(key)
+            .or_insert_with_key(|(_, root)| Client::start(program, root))
+            .as_mut()
     }
 
     /// Give the server the current text (starting it if needed).
@@ -257,7 +301,9 @@ impl Servers {
     /// Ask for suggestions; the answer comes from `poll`. False if the server
     /// is not running or not ready. `col` is counted in UTF-16 units.
     pub fn complete(&mut self, lang: Lang, path: &Path, line: usize, col: usize) -> bool {
-        let Some(c) = self.client(lang, path).filter(|c| c.ready) else { return false };
+        let Some(c) = self.client(lang, path).filter(|c| c.ready) else {
+            return false;
+        };
         let params = format!(
             r#"{{"textDocument":{{"uri":{}}},"position":{{"line":{line},"character":{col}}}}}"#,
             quote(&uri(path))

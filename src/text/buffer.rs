@@ -24,8 +24,17 @@ pub struct Buffer {
 impl Buffer {
     pub fn from_text(text: &str) -> Self {
         let crlf = text.contains("\r\n");
-        let lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).chars().collect()).collect();
-        Buffer { lines, crlf, undo: Vec::new(), redo: Vec::new(), saved_at: Some(0) }
+        let lines = text
+            .split('\n')
+            .map(|l| l.strip_suffix('\r').unwrap_or(l).chars().collect())
+            .collect();
+        Buffer {
+            lines,
+            crlf,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            saved_at: Some(0),
+        }
     }
 
     pub fn open(path: &Path) -> io::Result<Self> {
@@ -38,7 +47,11 @@ impl Buffer {
 
     pub fn text(&self) -> String {
         let eol = if self.crlf { "\r\n" } else { "\n" };
-        self.lines.iter().map(|l| l.iter().collect::<String>()).collect::<Vec<_>>().join(eol)
+        self.lines
+            .iter()
+            .map(|l| l.iter().collect::<String>())
+            .collect::<Vec<_>>()
+            .join(eol)
     }
 
     pub fn save(&mut self, path: &Path) -> io::Result<()> {
@@ -53,17 +66,27 @@ impl Buffer {
 
     /// Every edit goes through here: replace `count` lines at `row` with `new`.
     pub fn replace(&mut self, row: usize, count: usize, new: Vec<Line>, before: Pos, after: Pos) {
-        let old = self.lines.splice(row..row + count, new.iter().cloned()).collect();
+        let old = self
+            .lines
+            .splice(row..row + count, new.iter().cloned())
+            .collect();
         if self.saved_at.is_some_and(|d| d > self.undo.len()) {
             self.saved_at = None; // the saved state was in the discarded redo history
         }
         self.redo.clear();
-        self.undo.push(Change { row, old, new, before, after });
+        self.undo.push(Change {
+            row,
+            old,
+            new,
+            before,
+            after,
+        });
     }
 
     pub fn undo(&mut self) -> Option<Pos> {
         let c = self.undo.pop()?;
-        self.lines.splice(c.row..c.row + c.new.len(), c.old.iter().cloned());
+        self.lines
+            .splice(c.row..c.row + c.new.len(), c.old.iter().cloned());
         let pos = c.before;
         self.redo.push(c);
         Some(pos)
@@ -71,7 +94,8 @@ impl Buffer {
 
     pub fn redo(&mut self) -> Option<Pos> {
         let c = self.redo.pop()?;
-        self.lines.splice(c.row..c.row + c.old.len(), c.new.iter().cloned());
+        self.lines
+            .splice(c.row..c.row + c.old.len(), c.new.iter().cloned());
         let pos = c.after;
         self.undo.push(c);
         Some(pos)
@@ -82,7 +106,14 @@ impl Buffer {
         let (row, col) = at;
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let mut new: Vec<Line> = text.split('\n').map(|s| s.chars().collect()).collect();
-        let end = (row + new.len() - 1, if new.len() == 1 { col + new[0].len() } else { new[new.len() - 1].len() });
+        let end = (
+            row + new.len() - 1,
+            if new.len() == 1 {
+                col + new[0].len()
+            } else {
+                new[new.len() - 1].len()
+            },
+        );
         let line = &self.lines[row];
         new[0].splice(0..0, line[..col].iter().copied());
         new.last_mut().unwrap().extend_from_slice(&line[col..]);

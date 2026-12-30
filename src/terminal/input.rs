@@ -64,7 +64,9 @@ impl Parser {
                 }
                 return keys;
             }
-            let Some(c) = s.chars().next() else { return keys };
+            let Some(c) = s.chars().next() else {
+                return keys;
+            };
             s = &s[c.len_utf8()..];
             let key = match c {
                 '\x1b' => {
@@ -86,7 +88,10 @@ impl Parser {
                                 }
                             }
                             // A numbered or mouse sequence split between two reads.
-                            None if s.len() > 1 && s.starts_with('[') && s[1..].bytes().all(|b| b"<;0123456789".contains(&b)) => {
+                            None if s.len() > 1
+                                && s.starts_with('[')
+                                && s[1..].bytes().all(|b| b"<;0123456789".contains(&b)) =>
+                            {
                                 self.partial = format!("\x1b{s}");
                                 return keys;
                             }
@@ -99,7 +104,7 @@ impl Parser {
                 '\r' | '\n' => Key::Enter,
                 '\t' => Key::Tab,
                 '\x1f' => Key::Comment, // Ctrl+/
-                '\0' => Key::Complete, // Ctrl+Space
+                '\0' => Key::Complete,  // Ctrl+Space
                 '\x7f' | '\x08' => Key::Backspace,
                 c if (c as u32) < 32 => Key::Ctrl((c as u8 + b'a' - 1) as char),
                 c => Key::Char(c),
@@ -112,9 +117,16 @@ impl Parser {
 /// SGR mouse report: "<button;column;row" ending in M (press) or m (release).
 fn mouse(seq: &str) -> Option<Key> {
     let down = seq.ends_with('M');
-    let mut n = seq[1..seq.len() - 1].split(';').map(|p| p.parse::<u16>().ok());
+    let mut n = seq[1..seq.len() - 1]
+        .split(';')
+        .map(|p| p.parse::<u16>().ok());
     let (button, x, y) = (n.next()??, n.next()??, n.next()??);
-    Some(Key::Mouse(Mouse { button, x: x.saturating_sub(1) as usize, y: y.saturating_sub(1) as usize, down }))
+    Some(Key::Mouse(Mouse {
+        button,
+        x: x.saturating_sub(1) as usize,
+        y: y.saturating_sub(1) as usize,
+        down,
+    }))
 }
 
 /// Keys with a modifier arrive as "1;2A" or "5;2~" (2 = Shift, 3 = Alt).
@@ -122,7 +134,11 @@ fn modified(seq: &str) -> Option<Key> {
     let (number, rest) = seq.split_once(';')?;
     let end = rest.chars().last()?;
     let modifier = &rest[..rest.len() - 1];
-    let plain = if end == '~' { decode(&format!("{number}~"))? } else { decode(&end.to_string())? };
+    let plain = if end == '~' {
+        decode(&format!("{number}~"))?
+    } else {
+        decode(&end.to_string())?
+    };
     Some(match (modifier, plain) {
         ("3" | "7", Key::Up) => Key::AltUp,
         ("3" | "7", Key::Down) => Key::AltDown,
@@ -172,15 +188,32 @@ mod tests {
     #[test]
     fn mouse_and_modifiers() {
         let mut p = Parser::default();
-        assert_eq!(p.feed("\x1b[1;2B\x1b[1;3A\x1b[<0;5"), vec![Key::Shift(Box::new(Key::Down)), Key::AltUp]);
-        assert_eq!(p.feed(";3M"), vec![Key::Mouse(Mouse { button: 0, x: 4, y: 2, down: true })]);
+        assert_eq!(
+            p.feed("\x1b[1;2B\x1b[1;3A\x1b[<0;5"),
+            vec![Key::Shift(Box::new(Key::Down)), Key::AltUp]
+        );
+        assert_eq!(
+            p.feed(";3M"),
+            vec![Key::Mouse(Mouse {
+                button: 0,
+                x: 4,
+                y: 2,
+                down: true
+            })]
+        );
     }
 
     #[test]
     fn keys_and_split_paste() {
         let mut p = Parser::default();
-        assert_eq!(p.feed("a\x1b[A\x13"), vec![Key::Char('a'), Key::Up, Key::Ctrl('s')]);
+        assert_eq!(
+            p.feed("a\x1b[A\x13"),
+            vec![Key::Char('a'), Key::Up, Key::Ctrl('s')]
+        );
         assert_eq!(p.feed("\x1b[200~x\r"), vec![]);
-        assert_eq!(p.feed("y\x1b[201~z"), vec![Key::Paste("x\ry".into()), Key::Char('z')]);
+        assert_eq!(
+            p.feed("y\x1b[201~z"),
+            vec![Key::Paste("x\ry".into()), Key::Char('z')]
+        );
     }
 }

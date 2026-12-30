@@ -106,7 +106,9 @@ fn key(spec: &str) -> Option<Key> {
     }
     if let Some(letter) = spec.strip_prefix("ctrl+") {
         let mut chars = letter.chars();
-        let (c, None) = (chars.next()?, chars.next()) else { return None };
+        let (c, None) = (chars.next()?, chars.next()) else {
+            return None;
+        };
         // Terminals send Ctrl+H, I, J and M as Backspace, Tab and Enter.
         return (c.is_ascii_lowercase() && !"hijm".contains(c)).then_some(Key::Ctrl(c));
     }
@@ -118,8 +120,15 @@ fn color(value: &str, background: bool) -> Option<String> {
     let base = if background { 48 } else { 38 };
     let value = value.trim().to_ascii_lowercase();
     if let Some(hex) = value.strip_prefix('#') {
-        let n = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 6)?;
-        return Some(format!("\x1b[{base};2;{};{};{}m", n >> 16, n >> 8 & 255, n & 255));
+        let n = u32::from_str_radix(hex, 16)
+            .ok()
+            .filter(|_| hex.len() == 6)?;
+        return Some(format!(
+            "\x1b[{base};2;{};{};{}m",
+            n >> 16,
+            n >> 8 & 255,
+            n & 255
+        ));
     }
     if let Ok(n) = value.parse::<u8>() {
         return Some(format!("\x1b[{base};5;{n}m"));
@@ -128,7 +137,9 @@ fn color(value: &str, background: bool) -> Option<String> {
         Some(name) => (name, 8),
         None => (value.as_str(), 0),
     };
-    let names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+    let names = [
+        "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    ];
     let n = match names.iter().position(|&c| c == name) {
         Some(i) => i + bright,
         None if name == "gray" || name == "grey" => 8,
@@ -148,7 +159,12 @@ pub struct Build {
 impl Default for Build {
     fn default() -> Self {
         let c_flags = ["-Wall", "-Wextra", "-g"].map(String::from).to_vec();
-        Build { c_compiler: "gcc".into(), c_flags, release: false, run_args: Vec::new() }
+        Build {
+            c_compiler: "gcc".into(),
+            c_flags,
+            release: false,
+            run_args: Vec::new(),
+        }
     }
 }
 
@@ -250,7 +266,9 @@ impl Config {
         let flag = || value.parse::<bool>().ok();
         let words = || value.split_whitespace().map(String::from).collect();
         match (section, name) {
-            ("editor", "tab_width") => self.tab_width = value.parse().ok().filter(|n| (1..=16).contains(n))?,
+            ("editor", "tab_width") => {
+                self.tab_width = value.parse().ok().filter(|n| (1..=16).contains(n))?
+            }
             ("editor", "clock") => {
                 self.clock = match value {
                     "12" => 12,
@@ -269,7 +287,16 @@ impl Config {
             ("colors", "line_background") => self.line_background = color(value, true)?,
             ("colors", "selection_background") => self.selection_background = color(value, true)?,
             ("colors", _) => {
-                let i = ["keyword", "type", "string", "number", "comment", "preprocessor"].iter().position(|&n| n == name)?;
+                let i = [
+                    "keyword",
+                    "type",
+                    "string",
+                    "number",
+                    "comment",
+                    "preprocessor",
+                ]
+                .iter()
+                .position(|&n| n == name)?;
                 self.colors[i] = color(value, false)?;
             }
             _ => return None,
@@ -290,7 +317,8 @@ impl Config {
         for (action, keys) in chosen {
             for k in keys.split(',').filter_map(key) {
                 if taken.contains(&id(&k)) {
-                    self.problems.push(format!("a key is given to two actions ({action})"));
+                    self.problems
+                        .push(format!("a key is given to two actions ({action})"));
                 }
                 taken.push(id(&k));
                 self.keys.insert(id(&k), Some(action));
@@ -298,7 +326,8 @@ impl Config {
         }
         // Never leave the editor without a way out.
         if !self.keys.values().any(|a| *a == Some("quit")) {
-            self.problems.push("quit had no key; ctrl+q still quits".into());
+            self.problems
+                .push("quit had no key; ctrl+q still quits".into());
             self.keys.insert(id(&Key::Ctrl('q')), Some("quit"));
         }
     }
@@ -307,7 +336,10 @@ impl Config {
     /// None means the key has been unassigned.
     pub fn translate(&self, pressed: Key) -> Option<Key> {
         match self.keys.get(&format!("{pressed:?}")) {
-            Some(Some(action)) => ACTIONS.iter().find(|a| a.0 == *action).and_then(|a| key(a.1.split(',').next()?)),
+            Some(Some(action)) => ACTIONS
+                .iter()
+                .find(|a| a.0 == *action)
+                .and_then(|a| key(a.1.split(',').next()?)),
             Some(None) => None,
             None => Some(pressed),
         }
@@ -349,7 +381,9 @@ mod tests {
 
     #[test]
     fn rebinding_keys_and_colors() {
-        let c = Config::parse("[keys]\nsave = \"ctrl+w\"\nbuild = f7\n[colors]\nkeyword = \"#ff8000\" # orange\n");
+        let c = Config::parse(
+            "[keys]\nsave = \"ctrl+w\"\nbuild = f7\n[colors]\nkeyword = \"#ff8000\" # orange\n",
+        );
         assert_eq!(c.translate(Key::Ctrl('w')), Some(Key::Ctrl('s')));
         assert_eq!(c.translate(Key::Ctrl('s')), None); // freed
         assert_eq!(c.translate(Key::F(7)), Some(Key::F(5)));

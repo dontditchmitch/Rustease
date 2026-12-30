@@ -22,7 +22,11 @@ impl Editor {
         let name = file.file_name().unwrap_or_default().to_string_lossy();
         let count = self.errors.len();
         let next = if count > 1 { "  (F8: next)" } else { "" };
-        self.message = format!("Error {}/{count}, {name} line {}: {text}{next}", self.error_at + 1, row + 1);
+        self.message = format!(
+            "Error {}/{count}, {name} line {}: {text}{next}",
+            self.error_at + 1,
+            row + 1
+        );
     }
 
     pub fn run(&mut self) -> io::Result<()> {
@@ -36,16 +40,28 @@ impl Editor {
             }
             for pressed in parser.feed(&terminal::read_input()?) {
                 // Apply the key bindings from the settings file.
-                let Some(key) = self.config.translate(pressed) else { continue };
+                let Some(key) = self.config.translate(pressed) else {
+                    continue;
+                };
                 match key {
-                    Key::Ctrl('o') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
+                    Key::Ctrl('o')
+                        if self.search.is_none()
+                            && self.naming.is_none()
+                            && self.opening.is_none()
+                            && self.asking.is_none() =>
+                    {
                         drop(raw); // the normal screen still holds the last output
                         println!("\nPress Enter to return to the editor.");
                         io::stdin().read_line(&mut String::new())?;
                         raw = terminal::RawMode::new()?;
                         self.draw()?;
                     }
-                    Key::F(5) | Key::Ctrl('b') | Key::F(6) | Key::Ctrl('r') if self.search.is_none() && self.naming.is_none() && self.opening.is_none() && self.asking.is_none() => {
+                    Key::F(5) | Key::Ctrl('b') | Key::F(6) | Key::Ctrl('r')
+                        if self.search.is_none()
+                            && self.naming.is_none()
+                            && self.opening.is_none()
+                            && self.asking.is_none() =>
+                    {
                         let run = matches!(key, Key::F(6) | Key::Ctrl('r'));
                         drop(raw); // give the normal screen to the compiler
                         self.build(run);
@@ -82,7 +98,10 @@ impl Editor {
                 return Ok(false);
             }
             if let Ok(release) = self.updates.try_recv() {
-                self.message = format!("Version {} is available. Press Ctrl+U to install it.", release.version);
+                self.message = format!(
+                    "Version {} is available. Press Ctrl+U to install it.",
+                    release.version
+                );
                 self.update = Some(release);
                 return Ok(false);
             }
@@ -134,14 +153,21 @@ impl Editor {
                 let built = self.path.clone();
                 self.errors = build::errors(&errors, &job.dir);
                 if self.errors.is_empty() {
-                    self.message = if status.success() { "Finished OK".into() } else { format!("Failed: {status}") };
+                    self.message = if status.success() {
+                        "Finished OK".into()
+                    } else {
+                        format!("Failed: {status}")
+                    };
                 } else {
                     self.show_error(0);
                 }
                 if !status.success() {
                     if cargo {
                         if let Some(name) = libs::missing_crate(&errors, &job.dir) {
-                            self.asking = Some(Ask::AddCrate { dir: job.dir.clone(), name });
+                            self.asking = Some(Ask::AddCrate {
+                                dir: job.dir.clone(),
+                                name,
+                            });
                         }
                     } else if libs::not_installed(&errors) {
                         self.message = "A C library is not installed on this computer".into();
@@ -151,7 +177,11 @@ impl Editor {
                     println!("----- program output -----");
                     let _ = io::stdout().flush();
                     let exe = build::output_of(&std::path::absolute(&built).unwrap_or_default());
-                    match std::process::Command::new(exe).args(&self.config.build.run_args).current_dir(&job.dir).status() {
+                    match std::process::Command::new(exe)
+                        .args(&self.config.build.run_args)
+                        .current_dir(&job.dir)
+                        .status()
+                    {
                         Ok(s) => self.message = format!("Program ended: {s}"),
                         Err(e) => self.message = format!("Could not run: {e}"),
                     }
@@ -162,7 +192,10 @@ impl Editor {
         if !run && self.message == "Finished OK" {
             self.message = "Built OK. F5 only builds: press F6 (or Ctrl+R) to run it.".into();
         }
-        println!("\n----- {} -----\nPress Enter to return. Ctrl+O in the editor shows this again.", self.message);
+        println!(
+            "\n----- {} -----\nPress Enter to return. Ctrl+O in the editor shows this again.",
+            self.message
+        );
     }
 
     pub(super) fn install_update(&mut self) {

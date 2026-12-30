@@ -59,7 +59,10 @@ pub fn highlight(lang: Lang, line: &[char], mut state: State) -> (Vec<Kind>, Sta
     let ident = |c: char| c.is_alphanumeric() || c == '_';
     let mut i = 0;
 
-    if lang == Lang::C && state == State::Code && line.iter().find(|c| !c.is_whitespace()) == Some(&'#') {
+    if lang == Lang::C
+        && state == State::Code
+        && line.iter().find(|c| !c.is_whitespace()) == Some(&'#')
+    {
         out.fill(Kind::Preproc);
         // Keep scanning so a comment opened on this line is still tracked.
     }
@@ -71,7 +74,11 @@ pub fn highlight(lang: Lang, line: &[char], mut state: State) -> (Vec<Kind>, Sta
                 out[i] = Kind::Comment;
                 if at(i) == '*' && at(i + 1) == '/' {
                     out[i + 1] = Kind::Comment;
-                    state = if depth > 1 { State::Comment(depth - 1) } else { State::Code };
+                    state = if depth > 1 {
+                        State::Comment(depth - 1)
+                    } else {
+                        State::Code
+                    };
                     i += 2;
                 } else if lang == Lang::Rust && at(i) == '/' && at(i + 1) == '*' {
                     out[i + 1] = Kind::Comment;
@@ -90,7 +97,11 @@ pub fn highlight(lang: Lang, line: &[char], mut state: State) -> (Vec<Kind>, Sta
                     i += 2;
                     continue;
                 }
-                let raw = if hashes == u32::MAX { 0 } else { hashes as usize };
+                let raw = if hashes == u32::MAX {
+                    0
+                } else {
+                    hashes as usize
+                };
                 if at(i) == '"' && (1..=raw).all(|k| at(i + k) == '#') {
                     for k in 1..=raw {
                         out[i + k] = Kind::Str;
@@ -138,11 +149,18 @@ pub fn highlight(lang: Lang, line: &[char], mut state: State) -> (Vec<Kind>, Sta
                     }
                 } else if ident(c) {
                     let start = i;
-                    while i < n && (ident(at(i)) || (c.is_ascii_digit() && at(i) == '.' && at(i + 1).is_ascii_digit())) {
+                    while i < n
+                        && (ident(at(i))
+                            || (c.is_ascii_digit() && at(i) == '.' && at(i + 1).is_ascii_digit()))
+                    {
                         i += 1;
                     }
                     let word: String = line[start..i].iter().collect();
-                    let (kw, ty) = if lang == Lang::Rust { (RUST_KW, RUST_TY) } else { (C_KW, C_TY) };
+                    let (kw, ty) = if lang == Lang::Rust {
+                        (RUST_KW, RUST_TY)
+                    } else {
+                        (C_KW, C_TY)
+                    };
                     let kind = if c.is_ascii_digit() {
                         Kind::Number
                     } else if preproc {
@@ -178,11 +196,23 @@ mod tests {
 
     #[test]
     fn states_carry_across_lines() {
-        assert_eq!(run(Lang::C, "int x; /* a", State::Code).1, State::Comment(1));
-        assert_eq!(run(Lang::C, "b */ return", State::Comment(1)).1, State::Code);
+        assert_eq!(
+            run(Lang::C, "int x; /* a", State::Code).1,
+            State::Comment(1)
+        );
+        assert_eq!(
+            run(Lang::C, "b */ return", State::Comment(1)).1,
+            State::Code
+        );
         assert_eq!(run(Lang::Rust, "r#\"a \" b", State::Code).1, State::Str(1));
         assert_eq!(run(Lang::Rust, "\"# ;", State::Str(1)).1, State::Code);
-        assert_eq!(run(Lang::Rust, "fn f<'a>()", State::Code).0[0], Kind::Keyword);
-        assert_eq!(run(Lang::Rust, "\"ends\\", State::Code).1, State::Str(u32::MAX));
+        assert_eq!(
+            run(Lang::Rust, "fn f<'a>()", State::Code).0[0],
+            Kind::Keyword
+        );
+        assert_eq!(
+            run(Lang::Rust, "\"ends\\", State::Code).1,
+            State::Str(u32::MAX)
+        );
     }
 }

@@ -5,8 +5,8 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use super::{short, Editor, Parked};
-use crate::text::buffer::Buffer;
 use crate::terminal::input::Key;
+use crate::text::buffer::Buffer;
 use crate::text::syntax::{self, Lang};
 
 const TRASH: &str = "Trash";
@@ -14,19 +14,26 @@ const TRASH: &str = "Trash";
 pub(super) enum Ask {
     Move { from: PathBuf, to: String }, // `to` is relative to the main folder
     Delete(PathBuf),
-    Project { dir: PathBuf, text: String },        // name of a new Cargo project
+    Project { dir: PathBuf, text: String }, // name of a new Cargo project
     Library { dir: PathBuf, c: bool, text: String }, // "add x" or "remove x"
-    AddCrate { dir: PathBuf, name: String },       // offered after a failed build
+    AddCrate { dir: PathBuf, name: String }, // offered after a failed build
 }
 
 /// Move or rename. A destination that is an existing folder means "into it".
 /// Stays inside the main folder and never overwrites anything.
 fn move_item(home: &Path, from: &Path, typed: &str) -> io::Result<PathBuf> {
     let relative = Path::new(typed.trim());
-    if !relative.components().all(|c| matches!(c, Component::Normal(_))) {
-        return Err(io::Error::other("give a place inside the main folder, such as game/src"));
+    if !relative
+        .components()
+        .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return Err(io::Error::other(
+            "give a place inside the main folder, such as game/src",
+        ));
     }
-    let name = from.file_name().ok_or_else(|| io::Error::other("nothing selected"))?;
+    let name = from
+        .file_name()
+        .ok_or_else(|| io::Error::other("nothing selected"))?;
     let mut to = home.join(relative);
     let same = |a: &Path, b: &Path| matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
     if to.is_dir() && !same(&to, from) {
@@ -40,7 +47,9 @@ fn move_item(home: &Path, from: &Path, typed: &str) -> io::Result<PathBuf> {
     }
     // Changing only upper/lower case "exists" on Windows but is fine.
     if to.exists() && !same(&to, from) {
-        return Err(io::Error::other("something with that name is already there"));
+        return Err(io::Error::other(
+            "something with that name is already there",
+        ));
     }
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
@@ -56,11 +65,18 @@ fn in_trash(home: &Path, path: &Path) -> bool {
 /// Move to the Trash folder; something already in the Trash is removed for good.
 fn delete_item(home: &Path, path: &Path) -> io::Result<()> {
     if in_trash(home, path) {
-        return if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+        return if fs::symlink_metadata(path)?.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        };
     }
     let trash = home.join(TRASH);
     fs::create_dir_all(&trash)?;
-    let name = path.file_name().ok_or_else(|| io::Error::other("nothing selected"))?.to_string_lossy();
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("nothing selected"))?
+        .to_string_lossy();
     let mut to = trash.join(&*name);
     let mut n = 2;
     while to.exists() {
@@ -102,14 +118,24 @@ fn type_into(text: &mut String, key: Key) {
 impl Ask {
     pub(super) fn prompt(&self, home: &Path, unsaved: bool) -> String {
         match self {
-            Ask::Project { text, .. } => format!("New Cargo project name (--lib for a library): {text}"),
+            Ask::Project { text, .. } => {
+                format!("New Cargo project name (--lib for a library): {text}")
+            }
             Ask::Library { c: false, text, .. } => format!("Cargo: {text}"),
             Ask::Library { text, .. } => format!("C library: {text}"),
-            Ask::AddCrate { name, .. } => format!("Download and add the library `{name}` from crates.io? (y/n)"),
-            Ask::Move { from, to } => format!("Move/rename {} to: {to}", short(from, home).display()),
+            Ask::AddCrate { name, .. } => {
+                format!("Download and add the library `{name}` from crates.io? (y/n)")
+            }
+            Ask::Move { from, to } => {
+                format!("Move/rename {} to: {to}", short(from, home).display())
+            }
             Ask::Delete(path) => {
                 let name = short(path, home).display();
-                let warning = if unsaved { " It has UNSAVED changes that will be lost." } else { "" };
+                let warning = if unsaved {
+                    " It has UNSAVED changes that will be lost."
+                } else {
+                    ""
+                };
                 if in_trash(home, path) {
                     format!("Delete {name} FOREVER?{warning} (y/n)")
                 } else {
@@ -122,24 +148,41 @@ impl Ask {
 
 impl Editor {
     pub(super) fn ask_move(&mut self) {
-        let Some(e) = self.tree.rows.get(self.tree.selected) else { return };
-        let to = e.path.strip_prefix(&self.home).unwrap_or(&e.path).display().to_string();
-        self.asking = Some(Ask::Move { from: e.path.clone(), to });
+        let Some(e) = self.tree.rows.get(self.tree.selected) else {
+            return;
+        };
+        let to = e
+            .path
+            .strip_prefix(&self.home)
+            .unwrap_or(&e.path)
+            .display()
+            .to_string();
+        self.asking = Some(Ask::Move {
+            from: e.path.clone(),
+            to,
+        });
     }
 
     pub(super) fn ask_delete(&mut self) {
-        let Some(e) = self.tree.rows.get(self.tree.selected) else { return };
+        let Some(e) = self.tree.rows.get(self.tree.selected) else {
+            return;
+        };
         self.asking = Some(Ask::Delete(e.path.clone()));
     }
 
     pub(super) fn has_unsaved_in(&self, ask: &Ask) -> bool {
         let Ask::Delete(item) = ask else { return false };
         (self.buf.dirty() && inside(&self.path, item).is_some())
-            || self.others.iter().any(|o| o.buf.dirty() && inside(&o.path, item).is_some())
+            || self
+                .others
+                .iter()
+                .any(|o| o.buf.dirty() && inside(&o.path, item).is_some())
     }
 
     pub(super) fn handle_asking(&mut self, key: Key) {
-        let Some(ask) = self.asking.take() else { return };
+        let Some(ask) = self.asking.take() else {
+            return;
+        };
         match ask {
             Ask::Project { dir, mut text } => match key {
                 Key::Esc => {}
@@ -223,14 +266,22 @@ impl Editor {
             });
             self.buf = next.buf;
             self.path = next.path;
-            self.lang = if self.path.as_os_str().is_empty() { Lang::Plain } else { syntax::detect(&self.path.to_string_lossy()) };
+            self.lang = if self.path.as_os_str().is_empty() {
+                Lang::Plain
+            } else {
+                syntax::detect(&self.path.to_string_lossy())
+            };
             (self.top, self.left) = (next.top, next.left);
             self.anchor = None;
             self.column = None;
             self.set_cursor(next.cur);
         }
         self.tree.refresh();
-        self.message = if forever { "Deleted".into() } else { "Moved to the Trash folder".into() };
+        self.message = if forever {
+            "Deleted".into()
+        } else {
+            "Moved to the Trash folder".into()
+        };
     }
 }
 

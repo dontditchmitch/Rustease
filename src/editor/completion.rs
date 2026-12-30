@@ -21,9 +21,17 @@ pub(super) struct ToolNews {
 /// Look for the server (and fetch rust-analyzer) without holding up typing.
 fn search(lang: Lang, news: Sender<ToolNews>) {
     let tell = move |program, note: &str| {
-        let _ = news.send(ToolNews { lang, program, note: note.into() });
+        let _ = news.send(ToolNews {
+            lang,
+            program,
+            note: note.into(),
+        });
     };
-    let name = if lang == Lang::Rust { "rust-analyzer" } else { "clangd" };
+    let name = if lang == Lang::Rust {
+        "rust-analyzer"
+    } else {
+        "clangd"
+    };
     if let Some(program) = tools::find(name) {
         return tell(Some(program), "");
     }
@@ -78,12 +86,18 @@ impl Editor {
 
     /// The part of the word to the left of the cursor, from column `start`.
     pub(super) fn typed(&self, start: usize) -> String {
-        self.buf.lines[self.cur.0][start..self.cur.1].iter().collect()
+        self.buf.lines[self.cur.0][start..self.cur.1]
+            .iter()
+            .collect()
     }
 
     fn word_start(&self) -> usize {
         let (row, col) = self.cur;
-        col - self.buf.lines[row][..col].iter().rev().take_while(|&&c| is_word(c)).count()
+        col - self.buf.lines[row][..col]
+            .iter()
+            .rev()
+            .take_while(|&&c| is_word(c))
+            .count()
     }
 
     fn words(&self) -> Vec<Item> {
@@ -99,24 +113,43 @@ impl Editor {
         let line = &self.buf.lines[row];
         let before = |n: usize| line[..col].iter().rev().nth(n).copied();
         let typed = self.typed(start);
-        let member = before(0) == Some('.') || matches!((before(1), before(0)), (Some(':'), Some(':')) | (Some('-'), Some('>')));
-        let long_enough = typed.chars().count() >= 2 && !typed.starts_with(|c: char| c.is_ascii_digit());
+        let member = before(0) == Some('.')
+            || matches!(
+                (before(1), before(0)),
+                (Some(':'), Some(':')) | (Some('-'), Some('>'))
+            );
+        let long_enough =
+            typed.chars().count() >= 2 && !typed.starts_with(|c: char| c.is_ascii_digit());
         self.want = None;
-        if !manual && (!self.config.auto_complete || self.lang == Lang::Plain || !(member || long_enough)) {
+        if !manual
+            && (!self.config.auto_complete || self.lang == Lang::Plain || !(member || long_enough))
+        {
             return;
         }
         let utf16 = line[..col].iter().map(|c| c.len_utf16()).sum();
         // Other files may have unsaved changes the server should know about.
-        for o in self.others.iter().filter(|o| syntax::detect(&o.path.to_string_lossy()) == self.lang) {
+        for o in self
+            .others
+            .iter()
+            .filter(|o| syntax::detect(&o.path.to_string_lossy()) == self.lang)
+        {
             if o.buf.dirty() {
                 self.servers.sync(self.lang, &o.path, o.buf.text());
             }
         }
         self.sync_server();
         if self.servers.complete(self.lang, &self.path, row, utf16) {
-            self.want = Some(Want { path: self.path.clone(), row, start, manual });
+            self.want = Some(Want {
+                path: self.path.clone(),
+                row,
+                start,
+                manual,
+            });
         } else if manual || long_enough {
-            self.show(Menu::new(self.words(), start, &typed, !manual), "words from your files");
+            self.show(
+                Menu::new(self.words(), start, &typed, !manual),
+                "words from your files",
+            );
         }
     }
 
@@ -124,7 +157,12 @@ impl Editor {
     fn show_items(&mut self, items: Vec<Item>) {
         let Some(want) = self.want.take() else { return };
         let (row, col) = self.cur;
-        if want.path != self.path || want.row != row || col < want.start || self.word_start() > want.start || self.in_tree {
+        if want.path != self.path
+            || want.row != row
+            || col < want.start
+            || self.word_start() > want.start
+            || self.in_tree
+        {
             return;
         }
         let typed = self.typed(want.start);
@@ -148,14 +186,20 @@ impl Editor {
             self.menu = None;
             return;
         }
-        let keys = if menu.auto { "Tab accept" } else { "Enter/Tab accept" };
+        let keys = if menu.auto {
+            "Tab accept"
+        } else {
+            "Enter/Tab accept"
+        };
         self.message = format!("{keys}, Esc close ({source})");
         self.menu = Some(menu);
     }
 
     /// Keys while the menu is open. Returns false if the key still needs handling.
     pub(super) fn handle_menu(&mut self, key: &Key) -> bool {
-        let Some(mut menu) = self.menu.take() else { return false };
+        let Some(mut menu) = self.menu.take() else {
+            return false;
+        };
         match key {
             Key::Up => {
                 menu.auto = false;
@@ -173,7 +217,10 @@ impl Editor {
                 let line = &self.buf.lines[row];
                 let mut text: String = line[..menu.start].iter().collect();
                 text.push_str(&menu.item(menu.selected).insert);
-                let mut new: Vec<Vec<char>> = text.split('\n').map(|l| l.trim_end_matches('\r').chars().collect()).collect();
+                let mut new: Vec<Vec<char>> = text
+                    .split('\n')
+                    .map(|l| l.trim_end_matches('\r').chars().collect())
+                    .collect();
                 let end = (row + new.len() - 1, new[new.len() - 1].len());
                 new.last_mut().unwrap().extend_from_slice(&line[col..]);
                 self.buf.replace(row, 1, new, self.cur, end);
