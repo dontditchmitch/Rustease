@@ -268,9 +268,12 @@ fn object(lines: &[Vec<char>], p: Pos, around: bool, what: char) -> Option<(Pos,
             let quotes: Vec<usize> = (0..line.len())
                 .filter(|&i| line[i] == what && (i == 0 || line[i - 1] != '\\'))
                 .collect();
-            let pair = quotes.chunks_exact(2).find(|q| col <= q[1])?;
+            let mut pairs = (1..quotes.len())
+                .step_by(2)
+                .map(|i| (quotes[i - 1], quotes[i]));
+            let (open, close) = pairs.find(|pair| col <= pair.1)?;
             let skip = !around as usize;
-            Some(((row, pair[0] + skip), (row, pair[1] + 1 - skip)))
+            Some(((row, open + skip), (row, close + 1 - skip)))
         }
         _ => {
             let (open, close) = match what {

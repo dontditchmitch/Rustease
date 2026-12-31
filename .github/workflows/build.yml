@@ -47,6 +47,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      # A fixed version: newer ones add lints and would fail unchanged code.
+      - name: Toolchain
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal --component clippy,rustfmt
+          rustup override set 1.97.0
       - name: Formatting
         if: runner.os == 'Linux'
         run: cargo fmt --check
