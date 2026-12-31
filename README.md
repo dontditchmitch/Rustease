@@ -109,7 +109,7 @@ Hold Shift while dragging to use the terminal's own selection.
 ## Settings
 
 Press **F9** to open `rustease.toml` in your main folder (`rustease --config`
-prints where it is). Every setting is listed there, commented out. Remove the
+prints where it is). Every setting is listed there, commented out; settings added\nby a newer version appear when it starts. Remove the
 `#`, change the value and save; it applies at once.
 
 ```

@@ -171,11 +171,12 @@ libraries; use your system's package manager.
 
 1.13 Settings
 
-F9 opens rustease.toml in the main folder. Remove the # in front of a
-line, change the value and save. It applies at once. You can change tab
-width, clock, suggestions, bracket pairing, line highlight, compiler and
-flags, program arguments, colours and most keys. Mistakes are reported on
-the bottom line and ignored.
+F9 opens rustease.toml in the main folder. Settings added by a
+newer\nversion are put into your file, commented out, when Rustease
+starts. Remove the # in front of a line, change the value and save. It
+applies at once. You can change tab width, clock, suggestions, bracket
+pairing, line highlight, compiler and flags, program arguments, colours
+and most keys. Mistakes are reported on the bottom line and ignored.
 
 
 1.14 Updates

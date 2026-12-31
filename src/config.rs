@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::terminal::input::Key;
+use crate::text::buffer::write_safely;
 use crate::text::syntax::Kind;
 
 pub const FILE: &str = "rustease.toml";
@@ -98,6 +99,57 @@ const ACTIONS: &[(&str, &str)] = &[
     ("update", "ctrl+u"),
     ("settings", "f9"),
 ];
+
+/// The setting a line is about, whether or not it is commented out.
+fn setting(line: &str) -> Option<&str> {
+    let (name, _) = line.trim().trim_start_matches(['#', ' ']).split_once('=')?;
+    let name = name.trim();
+    let plain = |c: char| c.is_ascii_lowercase() || c == '_';
+    (!name.is_empty() && name.chars().all(plain)).then_some(name)
+}
+
+/// `text` with the template's settings that it lacks, or None if it has them
+/// all. Nothing already there is changed.
+fn add_missing(text: &str) -> Option<String> {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines: Vec<&str> = text.lines().collect();
+    let header = |l: &str| l.trim().starts_with('[');
+    let (mut section, mut previous, mut added) = ("", None, false);
+    for wanted in TEMPLATE.lines() {
+        if header(wanted) {
+            (section, previous) = (wanted, None);
+            continue;
+        }
+        let Some(name) = setting(wanted) else {
+            continue;
+        };
+        let start = match lines.iter().position(|l| l.trim().starts_with(section)) {
+            Some(i) => i,
+            None => {
+                lines.extend(["", section]);
+                lines.len() - 1
+            }
+        };
+        let end = lines[start + 1..]
+            .iter()
+            .position(|l| header(l))
+            .map_or(lines.len(), |i| start + 1 + i);
+        let found = lines[start + 1..end]
+            .iter()
+            .position(|l| setting(l) == Some(name));
+        previous = Some(match found {
+            Some(i) => start + 1 + i,
+            None => {
+                // After the setting that comes before it in the template.
+                let at = previous.map_or(start + 1, |p| p + 1);
+                lines.insert(at, wanted);
+                added = true;
+                at
+            }
+        });
+    }
+    added.then(|| lines.iter().map(|l| format!("{l}{eol}")).collect())
+}
 
 fn key(spec: &str) -> Option<Key> {
     let spec = spec.trim().to_ascii_lowercase();
@@ -200,11 +252,15 @@ impl Config {
         home.join(FILE)
     }
 
-    /// Create the file with the template if it is not there yet.
+    /// Create the file with the template if it is not there yet. A file from an
+    /// older version gets the settings added since, commented out.
     pub fn create(home: &Path) -> io::Result<PathBuf> {
         let path = Config::path(home);
         if !path.exists() {
             fs::write(&path, TEMPLATE)?;
+        } else if let Some(text) = fs::read_to_string(&path).ok().and_then(|t| add_missing(&t)) {
+            // Not being able to add them is no reason to fail.
+            let _ = write_safely(&path, text.as_bytes());
         }
         Ok(path)
     }
@@ -387,6 +443,30 @@ mod tests {
         assert_eq!(c.problems, Vec::<String>::new());
         assert_eq!(c.build, Build::default());
         assert_eq!(c.translate(Key::F(2)), Some(Key::Ctrl('e')));
+    }
+
+    #[test]
+    fn older_files_get_new_settings() {
+        assert_eq!(add_missing(TEMPLATE), None);
+        let old = "# mine\r\n[editor]\r\ntab_width = 2\r\n# clock = 12\r\n\r\n[keys]\r\nsave = \"ctrl+w\"\r\n";
+        let new = add_missing(old).unwrap();
+        for kept in old.lines() {
+            assert!(new.lines().any(|l| l == kept), "lost {kept}");
+        }
+        assert!(new.contains("# vi_mode = false"));
+        assert!(new.contains("[build]\r\n# c_compiler"));
+        assert!(
+            !new.contains("# save = "),
+            "a chosen key is not listed twice"
+        );
+        assert_eq!(add_missing(&new), None);
+        let (before, after) = (Config::parse(old), Config::parse(&new));
+        assert_eq!(after.problems, before.problems);
+        assert_eq!(after.tab_width, 2);
+        assert_eq!(after.translate(Key::Ctrl('w')), Some(Key::Ctrl('s')));
+        // And the new line works once its "#" is removed.
+        let on = new.replace("# vi_mode = false", "vi_mode = true");
+        assert!(Config::parse(&on).vi_mode);
     }
 
     #[test]

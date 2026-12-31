@@ -174,7 +174,7 @@ impl Buffer {
 
 /// Write a temporary file and rename it over the original, so that a save that
 /// fails part way (a full disk, say) leaves the original as it was.
-fn write_safely(path: &Path, data: &[u8]) -> io::Result<()> {
+pub fn write_safely(path: &Path, data: &[u8]) -> io::Result<()> {
     // Write through a link rather than replacing it with a file.
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let old = fs::metadata(&path).ok();
