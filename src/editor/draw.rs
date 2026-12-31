@@ -62,7 +62,8 @@ impl Editor {
             .filter(|c| !c.is_control())
             .collect();
         let status = format!(
-            " {}{}  {:?}  Ln {}, Col {}",
+            " {}{}{}  {:?}  Ln {}, Col {}",
+            self.vi_label(),
             name,
             if self.buf.dirty() { " [+]" } else { "" },
             self.lang,
@@ -84,6 +85,10 @@ impl Editor {
             _ if self.asking.is_some() => {
                 let ask = self.asking.as_ref().unwrap();
                 ask.prompt(&self.home, self.has_unsaved_in(ask))
+            }
+            _ if self.shell.line.is_some() => self.shell_prompt(),
+            _ if self.vi.command.is_some() => {
+                format!(":{}", self.vi.command.as_deref().unwrap_or_default())
             }
             (Some(n), _, _) => n.prompt(&self.home),
             (_, Some(typed), _) => format!("Open folder: {typed}"),
@@ -111,7 +116,7 @@ impl Editor {
             );
         }
         match &self.search {
-            None if self.naming.is_some() || self.opening.is_some() || self.asking.is_some() => {
+            None if self.prompting() => {
                 let x = screen_x(bottom, bottom.len()) + 1;
                 let _ = write!(out, "\x1b[{};{}H\x1b[?25h", rows, x.min(cols));
             }
@@ -129,6 +134,11 @@ impl Editor {
                     side + gutter + cx - self.left + 1
                 );
             }
+        }
+        // Vi mode: a block cursor, except while inserting or typing a command.
+        if self.config.vi_mode {
+            let bar = self.prompting() || self.vi_label().starts_with("INSERT");
+            out.push_str(if bar { "\x1b[6 q" } else { "\x1b[2 q" });
         }
         let mut so = io::stdout().lock();
         so.write_all(out.as_bytes())?;

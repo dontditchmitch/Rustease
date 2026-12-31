@@ -44,7 +44,12 @@ impl Editor {
             }
             for pressed in parser.feed(&terminal::read_input()?) {
                 // Apply the key bindings from the settings file.
-                let Some(key) = self.config.translate(pressed) else {
+                let translated = if self.vi_takes(&pressed) {
+                    Some(pressed)
+                } else {
+                    self.config.translate(pressed)
+                };
+                let Some(key) = translated else {
                     continue;
                 };
                 match key {
@@ -60,6 +65,9 @@ impl Editor {
                 }
                 if let Some(job) = self.pending.take() {
                     raw = self.on_normal_screen(raw, |e| e.run_cargo(job))?;
+                }
+                if let Some(command) = self.shell_pending.take() {
+                    raw = self.on_normal_screen(raw, |e| e.run_shell(&command))?;
                 }
                 if self.done {
                     break;
@@ -96,8 +104,13 @@ impl Editor {
                 return Ok(false);
             }
             if let Ok(release) = self.updates.try_recv() {
+                let how = if self.config.vi_mode {
+                    "Type :update"
+                } else {
+                    "Press Ctrl+U"
+                };
                 self.message = format!(
-                    "Version {} is available. Press Ctrl+U to install it.",
+                    "Version {} is available. {how} to install it.",
                     release.version
                 );
                 self.update = Some(release);
@@ -116,10 +129,11 @@ impl Editor {
             return;
         }
         let Some(job) = build::job(self.lang, &self.path, &self.config.build) else {
-            println!("Only .rs and .c files can be built.\nPress Enter to return.");
+            println!("Only .rs, .c and script files can be run.\nPress Enter to return.");
             return;
         };
         self.compile(job, run);
+        self.reload_open(); // the program may have changed an open file
         println!(
             "\n----- {} -----\nPress Enter to return. Ctrl+O in the editor shows this again.",
             self.message
@@ -128,9 +142,19 @@ impl Editor {
 
     /// Compile, note any errors, and run the program if asked to.
     fn compile(&mut self, mut job: build::Job, run: bool) {
-        let cargo = job.build.get_program() == "cargo";
+        self.errors.clear();
+        let Some(mut build) = job.build.take() else {
+            if run {
+                self.run_program(job);
+            } else {
+                self.message = "Nothing to build. F6 runs this script.".into();
+            }
+            return;
+        };
+        let cargo = build.get_program() == "cargo";
+        let script = self.lang != Lang::Rust && self.lang != Lang::C;
         println!("\n----- building -----");
-        let (status, output) = match echo_errors(job.build.current_dir(&job.dir)) {
+        let (status, output) = match echo_errors(build.current_dir(&job.dir)) {
             Ok(done) => done,
             Err(e) => {
                 self.message = format!("Could not start the compiler: {e}");
@@ -152,15 +176,21 @@ impl Editor {
                 self.message = "A C library is not installed on this computer".into();
             }
         } else if run {
-            println!("----- program output -----");
-            let _ = io::stdout().flush();
-            self.message = match job.run.current_dir(&job.dir).status() {
-                Ok(s) => format!("Program ended: {s}"),
-                Err(e) => format!("Could not run: {e}"),
-            };
+            self.run_program(job);
+        } else if script {
+            self.message = "No syntax errors. F6 runs the script.".into();
         } else if self.errors.is_empty() {
             self.message = "Built OK. F5 only builds: press F6 (or Ctrl+R) to run it.".into();
         }
+    }
+
+    fn run_program(&mut self, mut job: build::Job) {
+        println!("----- program output -----");
+        let _ = io::stdout().flush();
+        self.message = match job.run.current_dir(&job.dir).status() {
+            Ok(s) => format!("Program ended: {s}"),
+            Err(e) => format!("Could not run: {e}"),
+        };
     }
 
     pub(super) fn install_update(&mut self) {

@@ -21,12 +21,14 @@ pub const TEMPLATE: &str = r##"# Rustease settings. Remove the "#" in front of a
 # auto_complete = true          # suggestions while you type
 # auto_pairs = true             # add the closing bracket or quote
 # line_highlight = true
+# vi_mode = false               # vi keys: normal, insert and visual modes
 
 [build]
 # c_compiler = "gcc"
 # c_flags = "-Wall -Wextra -g"
 # release = false               # optimised builds
 # run_args = ""                 # passed to your program by F6
+# shell = ""                    # for Ctrl+P; empty means sh, or cmd on Windows
 
 [colors]
 # Names (red, green, yellow, blue, magenta, cyan, white, gray, black, or
@@ -60,6 +62,7 @@ pub const TEMPLATE: &str = r##"# Rustease settings. Remove the "#" in front of a
 # files = "ctrl+e, f2"
 # build = "f5, ctrl+b"
 # run = "f6, ctrl+r"
+# shell = "ctrl+p, f7"
 # last_output = "ctrl+o"
 # next_error = "f8"
 # library = "ctrl+k"
@@ -87,6 +90,7 @@ const ACTIONS: &[(&str, &str)] = &[
     ("files", "ctrl+e, f2"),
     ("build", "f5, ctrl+b"),
     ("run", "f6, ctrl+r"),
+    ("shell", "ctrl+p, f7"),
     ("last_output", "ctrl+o"),
     ("next_error", "f8"),
     ("library", "ctrl+k"),
@@ -154,6 +158,7 @@ pub struct Build {
     pub c_flags: Vec<String>,
     pub release: bool,
     pub run_args: Vec<String>,
+    pub shell: String, // empty = the system's own
 }
 
 impl Default for Build {
@@ -164,6 +169,7 @@ impl Default for Build {
             c_flags,
             release: false,
             run_args: Vec::new(),
+            shell: String::new(),
         }
     }
 }
@@ -174,6 +180,7 @@ pub struct Config {
     pub auto_complete: bool,
     pub auto_pairs: bool,
     pub line_highlight: bool,
+    pub vi_mode: bool,
     pub build: Build,
     colors: [String; 6],
     pub line_background: String,
@@ -217,6 +224,7 @@ impl Config {
             auto_complete: true,
             auto_pairs: true,
             line_highlight: true,
+            vi_mode: false,
             build: Build::default(),
             // keyword, type, string, number, comment, preprocessor
             colors: [5, 6, 2, 3, 8, 4].map(|n| format!("\x1b[38;5;{n}m")),
@@ -280,10 +288,12 @@ impl Config {
             ("editor", "auto_complete") => self.auto_complete = flag()?,
             ("editor", "auto_pairs") => self.auto_pairs = flag()?,
             ("editor", "line_highlight") => self.line_highlight = flag()?,
+            ("editor", "vi_mode") => self.vi_mode = flag()?,
             ("build", "c_compiler") if !value.is_empty() => self.build.c_compiler = value.into(),
             ("build", "c_flags") => self.build.c_flags = words(),
             ("build", "release") => self.build.release = flag()?,
             ("build", "run_args") => self.build.run_args = words(),
+            ("build", "shell") => self.build.shell = value.into(),
             ("colors", "line_background") => self.line_background = color(value, true)?,
             ("colors", "selection_background") => self.selection_background = color(value, true)?,
             ("colors", _) => {

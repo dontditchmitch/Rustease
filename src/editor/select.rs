@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use super::{col_at, is_makefile, screen_x, tab, width, Editor};
+use super::{col_at, is_makefile, screen_x, tab, vi, width, Editor};
 use crate::terminal;
 use crate::terminal::input::{Key, Mouse};
 use crate::text::buffer::{Line, Pos};
@@ -38,11 +38,21 @@ impl Editor {
     /// The selected range, start first.
     pub(super) fn selection(&self) -> Option<(Pos, Pos)> {
         let a = self.anchor?;
-        (a != self.cur).then(|| (a.min(self.cur), a.max(self.cur)))
+        let (from, mut to) = (a.min(self.cur), a.max(self.cur));
+        match self.vi.mode {
+            // Vi's visual modes include the character under the cursor.
+            vi::Mode::Visual => to.1 = (to.1 + 1).min(self.buf.lines[to.0].len()),
+            vi::Mode::Lines => {
+                let end = (to.0, self.buf.lines[to.0].len());
+                return Some(((from.0, 0), end));
+            }
+            _ => {}
+        }
+        (from != to).then_some((from, to))
     }
 
     /// Replace the selection with `text` as a single undo step.
-    fn replace_selection(&mut self, from: Pos, to: Pos, text: &str) {
+    pub(super) fn replace_selection(&mut self, from: Pos, to: Pos, text: &str) {
         let mut new = to_lines(text);
         let end = (
             from.0 + new.len() - 1,
@@ -58,11 +68,17 @@ impl Editor {
         self.set_cursor(end);
     }
 
-    fn selected_text(&self) -> Option<String> {
+    pub(super) fn selected_text(&self) -> Option<String> {
         let (from, to) = self.selection()?;
         let mut out = String::new();
-        for row in from.0..=to.0 {
-            let line = &self.buf.lines[row];
+        for (row, line) in self
+            .buf
+            .lines
+            .iter()
+            .enumerate()
+            .take(to.0 + 1)
+            .skip(from.0)
+        {
             let a = if row == from.0 { from.1 } else { 0 };
             let b = if row == to.0 { to.1 } else { line.len() };
             out.extend(&line[a..b]);
@@ -80,10 +96,16 @@ impl Editor {
             line.push('\n');
             line
         });
-        // OSC 52 asks the terminal to put it on the system clipboard too.
-        print!("\x1b]52;c;{}\x07", base64(text.as_bytes()));
-        let _ = std::io::stdout().flush();
+        self.set_clipboard(text);
         self.message = "Copied".into();
+    }
+
+    pub(super) fn set_clipboard(&mut self, text: String) {
+        // OSC 52 asks the terminal to put it on the system clipboard too.
+        if !cfg!(test) {
+            print!("\x1b]52;c;{}\x07", base64(text.as_bytes()));
+            let _ = std::io::stdout().flush();
+        }
         self.clipboard = text;
     }
 
@@ -137,6 +159,14 @@ impl Editor {
         }
     }
 
+    pub(super) fn shift_block(&mut self, right: bool) {
+        if right {
+            self.indent();
+        } else {
+            self.unindent();
+        }
+    }
+
     fn indent(&mut self) {
         let step = if is_makefile(&self.path) {
             vec!['\t']
@@ -165,8 +195,12 @@ impl Editor {
         if self.lang == Lang::Plain {
             return;
         }
+        let mark: &[char] = match self.lang {
+            Lang::Shell => &['#'],
+            _ => &['/', '/'],
+        };
         let start = |l: &Line| l.iter().position(|c| !c.is_whitespace());
-        let commented = |l: &Line| start(l).map(|i| l[i..].starts_with(&['/', '/']));
+        let commented = |l: &Line| start(l).map(|i| l[i..].starts_with(mark));
         let (first, last) = self.block();
         let all = self.buf.lines[first..=last]
             .iter()
@@ -175,10 +209,10 @@ impl Editor {
         self.edit_block(move |l| {
             let Some(i) = start(l) else { return };
             if all {
-                let space = l.get(i + 2) == Some(&' ');
-                l.drain(i..i + 2 + space as usize);
+                let space = l.get(i + mark.len()) == Some(&' ');
+                l.drain(i..i + mark.len() + space as usize);
             } else {
-                l.splice(i..i, ['/', '/', ' ']);
+                l.splice(i..i, mark.iter().copied().chain([' ']));
             }
         });
     }
@@ -375,6 +409,9 @@ impl Editor {
                 let target = (m.x.saturating_sub(side + gutter)) + self.left;
                 let pos = (row, col_at(&self.buf.lines[row], target));
                 if press {
+                    if matches!(self.vi.mode, vi::Mode::Visual | vi::Mode::Lines) {
+                        self.vi_reset();
+                    }
                     self.anchor = Some(pos);
                 }
                 self.set_cursor(pos);

@@ -55,7 +55,7 @@ impl Editor {
             }
             // In Rust a single quote is usually a lifetime.
             '\'' => {
-                room && self.lang == Lang::C
+                room && matches!(self.lang, Lang::C | Lang::Shell)
                     && !prev.is_some_and(|p| is_word(p) || p == '\\' || p == '\'')
             }
             _ => false,

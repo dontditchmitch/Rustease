@@ -51,7 +51,8 @@ fn search(lang: Lang, news: Sender<ToolNews>) {
 impl Editor {
     /// Tell the language server about this file, finding the server first.
     pub(super) fn sync_server(&mut self) {
-        if !self.assist || self.lang == Lang::Plain {
+        // Only Rust and C have language servers.
+        if !self.assist || !matches!(self.lang, Lang::Rust | Lang::C) {
             return;
         }
         if !self.searched.contains(&self.lang) {
@@ -108,6 +109,9 @@ impl Editor {
     /// Ask for suggestions. `manual` means Ctrl+Space; otherwise only after
     /// two letters, or after ".", "::" or "->".
     pub(super) fn complete(&mut self, manual: bool) {
+        if self.vi.replaying {
+            return; // "." types the same text again without suggestions
+        }
         let (row, col) = self.cur;
         let start = self.word_start();
         let line = &self.buf.lines[row];
@@ -224,8 +228,10 @@ impl Editor {
                     .collect();
                 let end = (row + new.len() - 1, new[new.len() - 1].len());
                 new.last_mut().unwrap().extend_from_slice(&line[col..]);
+                let (typed, insert) = (col - menu.start, menu.item(menu.selected).insert.clone());
                 self.buf.replace(row, 1, new, self.cur, end);
                 self.set_cursor(end);
+                self.vi_accepted(typed, &insert);
                 return true;
             }
             Key::Char(c) if is_word(*c) => {

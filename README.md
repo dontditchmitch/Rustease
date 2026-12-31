@@ -132,6 +132,43 @@ Mistakes are reported on the bottom line and ignored. The single-letter keys in
 the file panel and the arrow, Enter, Tab and Esc keys cannot be changed. The key
 tables above show the defaults.
 
+## Vi mode
+
+Off by default. Press F9, set `vi_mode = true` under `[editor]` and save. The
+status bar then shows the mode.
+
+| Keys | Action |
+|---|---|
+| `h j k l`, `w b e`, `0 ^ $`, `gg G`, `{ }`, `%`, `f t F T ; ,` | move |
+| `i a I A o O` | insert; Esc returns to normal |
+| `d c y > <` + a movement, `iw aw i( a{ i"`, or doubled | edit |
+| `x X s S D C Y r J ~ p P` | quick edits |
+| `v V` | select |
+| `u`, Ctrl+R, `.` | undo, redo, repeat |
+| `/ n N *` | search |
+| `:w :q :q! :wq :x :e FILE :12` | save, quit, open, go to line |
+| `:s/old/new/`, `:%s/old/new/g` | replace (plain text, not patterns) |
+| `:!COMMAND`, `:sh`, `:update` | shell and updates |
+
+Numbers repeat, as in `3dd`. In normal mode Ctrl+R, Ctrl+D and Ctrl+U are redo
+and half pages; in insert mode they keep their usual meaning. `j k l` also move
+in the file panel. Not included: registers, marks, macros, block selection,
+splits and search patterns.
+
+## Shell commands and scripts
+
+Press **Ctrl+P** (or F7), type a command and press Enter. It runs in the folder
+of the current file, using `sh` (`cmd` on Windows; set `shell` under `[build]`
+to change that). Up and Down recall earlier commands. Press Enter on an empty
+line to open a shell, and type `exit` to come back. Your files are saved first,
+and changes the command makes to open files are loaded (Ctrl+Z undoes them).
+Each command starts in the same place, so use `cd folder && command`.
+
+**F6** also runs scripts: a file with a `#!` first line, or `.sh`, `.bash` and
+`.ps1` (`.bat` and `.cmd` on Windows). F5 checks the syntax of shell scripts
+without running them. On Windows, `.sh` files need `sh`, such as the one that
+comes with Git.
+
 ## Main folder
 
 Everything you make lives in `RusteaseProjects` in your user folder. Set
@@ -211,6 +248,8 @@ src/
     files.rs       move, rename and delete
     select.rs      selection, block editing and mouse
     completion.rs  completion menu handling
+    shell.rs       the shell prompt
+    vi.rs          vi mode
     libraries.rs   new projects and libraries
     run.rs         main loop, build and update
   text/            buffer (undo, load, save) and syntax colouring

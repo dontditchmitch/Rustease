@@ -4,6 +4,7 @@ use super::*;
 
 impl Editor {
     pub(super) fn toggle_tree(&mut self) {
+        self.vi_reset();
         if self.in_tree && self.has_file() {
             self.show_tree = false;
             self.in_tree = false;
@@ -18,6 +19,13 @@ impl Editor {
 
     pub(super) fn handle_tree(&mut self, key: Key) {
         let page = terminal::size().0 as isize - 2;
+        // Vi's j, k and l move in the panel too.
+        let key = match key {
+            Key::Char('j') if self.config.vi_mode => Key::Down,
+            Key::Char('k') if self.config.vi_mode => Key::Up,
+            Key::Char('l') if self.config.vi_mode => Key::Right,
+            other => other,
+        };
         match key {
             Key::Up => self.tree.step(-1),
             Key::Down => self.tree.step(1),

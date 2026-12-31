@@ -18,7 +18,7 @@ use windows as sys;
 
 // Alternate screen, bracketed paste, mouse clicks and drags.
 const ENTER: &str = "\x1b[?1049h\x1b[?2004h\x1b[?1002h\x1b[?1006h";
-const LEAVE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?2004l\x1b[?1049l\x1b[0m\x1b[?25h";
+const LEAVE: &str = "\x1b[0 q\x1b[?1006l\x1b[?1002l\x1b[?2004l\x1b[?1049l\x1b[0m\x1b[?25h";
 
 /// Raw mode for as long as this value is alive (also restored on panic).
 pub struct RawMode(sys::Saved);

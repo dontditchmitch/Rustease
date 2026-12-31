@@ -139,6 +139,10 @@ and error lines get red numbers.
 Ctrl+C stops a program that is running (or a build) and keeps Rustease
 open. Header (.h) files are not built on their own.
 
+Scripts run with F6 too: a file whose first line starts with #!, or a
+.sh, .bash or .ps1 file (.bat and .cmd on Windows). F5 checks a shell
+script's syntax without running it.
+
 
 1.11 Code suggestions
 
@@ -186,6 +190,32 @@ until you press Ctrl+U. Restart afterwards.
     RUSTEASE_NO_UPDATE_CHECK    do not look for updates
     RUSTEASE_NO_DOWNLOAD        do not download rust-analyzer
     RUSTEASE_RUST_ANALYZER      use this particular rust-analyzer
+
+
+1.16 Shell commands
+
+Ctrl+P or F7 asks for a command and runs it in the current file's folder.
+Up and Down recall earlier ones. An empty line opens a shell; type exit
+to return. Files are saved first, and changes made by the command are
+loaded back. Each command starts fresh, so cd alone has no lasting effect.
+
+
+1.17 Vi mode
+
+Off unless you set vi_mode = true in the settings file (F9).
+
+    Move          h j k l  w b e  0 ^ $  gg G  { }  %  f t F T ; ,
+    Insert        i a I A o O, and Esc to leave
+    Edit          d c y > < with a movement or iw aw i( a{ i" and so on
+    Quick edits   x X s S D C Y r J ~ p P
+    Select        v V
+    Undo, redo    u and Ctrl+R; . repeats the last change
+    Search        / n N *
+    Commands      :w :q :q! :wq :x :e FILE :12 :!cmd :sh :update
+    Replace       :s/old/new/  or  :%s/old/new/g  (plain text)
+
+Numbers repeat: 3dd removes three lines. Not included: registers, marks,
+macros, block selection, splits and search patterns.
 
 
 ======================================================================
@@ -273,12 +303,21 @@ enough for ordinary files.
     files.rs        move, rename, delete and the yes/no questions
     libraries.rs    new projects and libraries
     completion.rs   suggestions
+    shell.rs        the shell prompt
+    vi.rs           vi mode
     run.rs          main loop, building, updating
 
 Why one "Editor" split over several files: the parts share the same data,
 but each file stays about one subject.
 
 Why the screen is written in one go: it avoids flicker.
+
+Vi mode sits in front of the normal key handling. In insert mode it only
+watches for Esc, so typing, brackets and suggestions behave as usual. In
+normal mode it collects keys until they make a command. Why: one editor
+underneath means both styles get the same features and fixes. A whole
+insert or command is grouped into one undo step, and "." replays the keys
+of the last change.
 
 
 2.7 Files and projects       (project/)

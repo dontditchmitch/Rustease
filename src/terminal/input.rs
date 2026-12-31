@@ -9,7 +9,7 @@ pub struct Mouse {
     pub down: bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Key {
     Mouse(Mouse),
     Shift(Box<Key>), // Shift held with a movement key

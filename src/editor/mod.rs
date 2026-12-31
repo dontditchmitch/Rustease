@@ -28,6 +28,8 @@ mod pairs;
 mod panel;
 mod run;
 mod select;
+mod shell;
+mod vi;
 
 /// Columns per tab; set from the settings file.
 static TAB_WIDTH: AtomicUsize = AtomicUsize::new(4);
@@ -120,6 +122,9 @@ pub struct Editor {
     opening: Option<String>,    // Some while asking which folder to open
     asking: Option<files::Ask>, // Some while a question is on the bottom line
     pending: Option<libraries::CargoJob>,
+    shell: shell::Prompt,
+    shell_pending: Option<String>, // a command for the main loop to run
+    vi: vi::Vi,
     errors: Vec<Problem>, // from the last build
     error_at: usize,      // which one is being shown
     home: PathBuf,        // the main folder; the file panel stays inside it
@@ -233,6 +238,9 @@ impl Editor {
             opening: None,
             asking: None,
             pending: None,
+            shell: shell::Prompt::default(),
+            shell_pending: None,
+            vi: vi::Vi::default(),
             errors: Vec::new(),
             error_at: 0,
             cur: (0, 0),
@@ -257,6 +265,7 @@ impl Editor {
         if same_file(path, &self.path) {
             return true;
         }
+        self.vi_reset();
         let next = match self.others.iter().position(|o| same_file(path, &o.path)) {
             Some(i) => self.others.remove(i),
             None => match Buffer::open(path) {
@@ -307,11 +316,16 @@ impl Editor {
             || self.opening.is_some()
             || self.naming.is_some()
             || self.search.is_some()
+            || self.shell.line.is_some()
+            || self.vi.command.is_some()
     }
 
     fn load_config(&mut self) {
         self.config = Config::load(&self.home);
         TAB_WIDTH.store(self.config.tab_width, Ordering::Relaxed);
+        if !self.config.vi_mode {
+            self.vi_reset();
+        }
         if let Some(first) = self.config.problems.first() {
             let count = self.config.problems.len();
             self.message = format!("{count} problem(s) in settings, {first}");
@@ -395,6 +409,11 @@ impl Editor {
     }
 
     fn handle(&mut self, key: Key) {
+        self.dispatch(key);
+        self.vi_clamp();
+    }
+
+    fn dispatch(&mut self, key: Key) {
         if let Key::Mouse(m) = key {
             return self.handle_mouse(m);
         }
@@ -411,11 +430,17 @@ impl Editor {
         if self.search.is_some() {
             return self.handle_search(key);
         }
-        if self.handle_menu(&key) {
-            return;
+        if self.shell.line.is_some() {
+            return self.handle_shell(key);
+        }
+        if self.vi.command.is_some() {
+            return self.handle_command(key);
         }
         if key != Key::Ctrl('q') {
             self.quit_armed = false;
+        }
+        if self.vi_key(&key) || self.handle_menu(&key) {
+            return;
         }
         if key == Key::Ctrl('u') {
             return self.install_update();
@@ -432,6 +457,9 @@ impl Editor {
                 found("clangd")
             );
             return;
+        }
+        if key == Key::Ctrl('p') {
+            return self.ask_shell();
         }
         if key == Key::F(9) {
             return self.open_config();
@@ -554,7 +582,8 @@ impl Editor {
             Key::Esc => return,
             Key::Enter => {
                 self.last_search = q;
-                return self.find(false);
+                // Vi's "/" looks past the cursor; Ctrl+F includes it.
+                return self.find(self.config.vi_mode);
             }
             key => type_into(&mut q, key),
         }
@@ -578,8 +607,33 @@ impl Editor {
             let line = &self.buf.lines[row];
             if let Some(col) = (from..line.len()).find(|&c| line[c..].starts_with(&q)) {
                 self.set_cursor((row, col));
-                self.message = "^G finds the next match".into();
+                self.message = if self.config.vi_mode {
+                    "n finds the next match, N the one before".into()
+                } else {
+                    "^G finds the next match".into()
+                };
                 return;
+            }
+        }
+        self.message = format!("Not found: {}", self.last_search);
+    }
+
+    /// Search backwards, wrapping around.
+    fn find_back(&mut self) {
+        let q: Vec<char> = self.last_search.chars().collect();
+        if q.is_empty() {
+            return;
+        }
+        let total = self.buf.lines.len();
+        for step in 0..=total {
+            let row = (self.cur.0 + total - step % total) % total;
+            let line = &self.buf.lines[row];
+            let end = if step == 0 { self.cur.1 } else { line.len() };
+            if let Some(col) = (0..end.min(line.len()))
+                .rev()
+                .find(|&c| line[c..].starts_with(&q))
+            {
+                return self.set_cursor((row, col));
             }
         }
         self.message = format!("Not found: {}", self.last_search);

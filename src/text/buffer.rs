@@ -12,6 +12,7 @@ struct Change {
     new: Vec<Line>,
     before: Pos,
     after: Pos,
+    group: u64, // changes with the same number are undone together
 }
 
 pub struct Buffer {
@@ -20,6 +21,8 @@ pub struct Buffer {
     undo: Vec<Change>,
     redo: Vec<Change>,
     saved_at: Option<usize>, // undo depth that matches the file on disk
+    edits: u64,              // how many changes have been made
+    group: Option<u64>,      // Some while edits are being grouped
 }
 
 impl Buffer {
@@ -35,6 +38,8 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             saved_at: Some(0),
+            edits: 0,
+            group: None,
         }
     }
 
@@ -61,6 +66,20 @@ impl Buffer {
         Ok(())
     }
 
+    /// Take in changes another program made to the file. Undo can go back.
+    pub fn reload(&mut self, path: &Path, cursor: Pos) {
+        let Ok(text) = fs::read_to_string(path) else {
+            return; // deleted or unreadable: keep what we have
+        };
+        if text == self.text() {
+            return;
+        }
+        let fresh = Buffer::from_text(&text);
+        self.crlf = fresh.crlf;
+        self.replace(0, self.lines.len(), fresh.lines, cursor, (0, 0));
+        self.saved_at = Some(self.undo.len());
+    }
+
     pub fn dirty(&self) -> bool {
         self.saved_at != Some(self.undo.len())
     }
@@ -75,7 +94,9 @@ impl Buffer {
             self.saved_at = None; // the saved state was in the discarded redo history
         }
         self.redo.clear();
+        self.edits += 1;
         self.undo.push(Change {
+            group: self.group.unwrap_or(self.edits),
             row,
             old,
             new,
@@ -84,22 +105,43 @@ impl Buffer {
         });
     }
 
+    /// Edits from here to `end_group` are one undo step.
+    pub fn begin_group(&mut self) {
+        self.group.get_or_insert(self.edits + 1);
+    }
+
+    pub fn end_group(&mut self) {
+        self.group = None;
+    }
+
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+
     pub fn undo(&mut self) -> Option<Pos> {
-        let c = self.undo.pop()?;
-        self.lines
-            .splice(c.row..c.row + c.new.len(), c.old.iter().cloned());
-        let pos = c.before;
-        self.redo.push(c);
-        Some(pos)
+        let group = self.undo.last()?.group;
+        let mut pos = None;
+        while self.undo.last().is_some_and(|c| c.group == group) {
+            let c = self.undo.pop()?;
+            self.lines
+                .splice(c.row..c.row + c.new.len(), c.old.iter().cloned());
+            pos = Some(c.before);
+            self.redo.push(c);
+        }
+        pos
     }
 
     pub fn redo(&mut self) -> Option<Pos> {
-        let c = self.redo.pop()?;
-        self.lines
-            .splice(c.row..c.row + c.old.len(), c.new.iter().cloned());
-        let pos = c.after;
-        self.undo.push(c);
-        Some(pos)
+        let group = self.redo.last()?.group;
+        let mut pos = None;
+        while self.redo.last().is_some_and(|c| c.group == group) {
+            let c = self.redo.pop()?;
+            self.lines
+                .splice(c.row..c.row + c.old.len(), c.new.iter().cloned());
+            pos = Some(c.after);
+            self.undo.push(c);
+        }
+        pos
     }
 
     /// Insert text (may contain newlines) and return where the cursor ends up.

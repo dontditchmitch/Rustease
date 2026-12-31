@@ -138,7 +138,7 @@ impl Editor {
             Ok(s) => format!("cargo {} failed: {s}", job.args[0]),
             Err(e) => format!("Could not run cargo: {e}"),
         };
-        self.reload(&job.dir.join("Cargo.toml"));
+        self.reload_open();
         self.tree.refresh();
         if let Some(file) = job.open.filter(|f| f.exists()) {
             if self.switch_to(&file) {
@@ -147,22 +147,6 @@ impl Editor {
             }
         }
         println!("\n----- {} -----\nPress Enter to return.", self.message);
-    }
-
-    /// Read a file again after another program changed it.
-    fn reload(&mut self, file: &Path) {
-        let open = std::iter::once((&self.path, &mut self.buf))
-            .chain(self.others.iter_mut().map(|o| (&o.path, &mut o.buf)));
-        for (path, buf) in open {
-            if same_file(file, path) {
-                if let Ok(fresh) = Buffer::open(path) {
-                    *buf = fresh;
-                }
-            }
-        }
-        self.anchor = None;
-        self.column = None;
-        self.set_cursor(self.cur);
     }
 }
 
