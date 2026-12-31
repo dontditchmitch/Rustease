@@ -218,7 +218,7 @@ impl Editor {
     }
 
     /// Add a cursor on the line above or below, in the same column.
-    fn add_cursor(&mut self, delta: isize) {
+    pub(super) fn add_cursor(&mut self, delta: isize) {
         self.anchor = None;
         let x = match self.column {
             Some((_, x)) => x,
@@ -236,14 +236,56 @@ impl Editor {
         self.message = format!("{} cursors (Esc to finish)", first.abs_diff(row) + 1);
     }
 
+    /// Put every cursor in screen column `x`.
+    pub(super) fn set_column(&mut self, first: usize, x: usize) {
+        self.cur.1 = col_at(&self.buf.lines[self.cur.0], x);
+        self.want_x = x;
+        self.column = Some((first, x));
+    }
+
+    /// Accept a suggestion at every cursor that has the same letters before it.
+    pub(super) fn complete_column(&mut self, typed: &str, insert: &str) {
+        let Some((start, x)) = self.column else {
+            return;
+        };
+        let (first, last) = (start.min(self.cur.0), start.max(self.cur.0));
+        let typed: Vec<char> = typed.chars().collect();
+        let mut lines: Vec<Line> = self.buf.lines[first..=last].to_vec();
+        let mut new_x = x;
+        for (i, l) in lines.iter_mut().enumerate() {
+            let col = col_at(l, x);
+            if screen_x(l, col) == x && l[..col].ends_with(&typed) {
+                let from = col - typed.len();
+                l.splice(from..col, insert.chars());
+                if first + i == self.cur.0 {
+                    new_x = screen_x(l, from + insert.chars().count());
+                }
+            }
+        }
+        let cursor = (self.cur.0, col_at(&lines[self.cur.0 - first], new_x));
+        self.buf
+            .replace(first, last - first + 1, lines, self.cur, cursor);
+        self.cur = cursor;
+        self.set_column(start, new_x);
+    }
+
     /// Keys while there are several cursors. Returns false to end that mode.
-    fn handle_column(&mut self, key: &Key) -> bool {
+    pub(super) fn handle_column(&mut self, key: &Key) -> bool {
         let Some((start, x)) = self.column else {
             return false;
         };
         let (first, last) = (start.min(self.cur.0), start.max(self.cur.0));
         let mut lines: Vec<Line> = self.buf.lines[first..=last].to_vec();
         let mut new_x = x;
+        // One line of text can be typed at every cursor at once.
+        let text = match key {
+            Key::Paste(s) => Some(s.clone()),
+            Key::Ctrl('v') => Some(self.clipboard.clone()),
+            Key::Tab if is_makefile(&self.path) => Some("\t".into()),
+            Key::Tab => Some(" ".repeat(tab() - x % tab())),
+            _ => None,
+        }
+        .filter(|t| !t.is_empty() && !t.contains(['\n', '\r']));
         match key {
             Key::Char(c) => {
                 for l in &mut lines {
@@ -254,6 +296,21 @@ impl Editor {
                     l.insert(col_at(l, x), *c);
                 }
                 new_x = x + width(*c, x);
+            }
+            Key::Paste(_) | Key::Ctrl('v') | Key::Tab if text.is_some() => {
+                let text = text.unwrap_or_default();
+                for l in &mut lines {
+                    while screen_x(l, l.len()) < x {
+                        l.push(' ');
+                    }
+                    let col = col_at(l, x);
+                    l.splice(col..col, text.chars());
+                }
+                new_x = text.chars().fold(x, |at, c| at + width(c, at));
+            }
+            Key::Complete => {
+                self.complete(true);
+                return true;
             }
             Key::Backspace if x > 0 => {
                 for l in &mut lines {
@@ -299,7 +356,12 @@ impl Editor {
         match key {
             Key::AltUp => self.add_cursor(-1),
             Key::AltDown => self.add_cursor(1),
-            _ if self.handle_column(key) => {}
+            Key::Ctrl('s') => return false, // saving keeps the cursors
+            _ if self.handle_column(key) => {
+                if matches!(key, Key::Char(_)) {
+                    self.complete(false);
+                }
+            }
             Key::Shift(moved) => {
                 self.column = None;
                 let anchor = self.anchor.unwrap_or(self.cur);

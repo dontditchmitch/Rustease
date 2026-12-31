@@ -206,6 +206,11 @@ impl Editor {
             return false;
         };
         match key {
+            // Vi's habit: Ctrl+P goes up the list, as Ctrl+N goes down.
+            Key::Ctrl('p') if self.config.vi_mode => {
+                menu.auto = false;
+                menu.step(-1);
+            }
             Key::Up => {
                 menu.auto = false;
                 menu.step(-1);
@@ -219,6 +224,12 @@ impl Editor {
             Key::Enter if menu.auto => return false,
             Key::Enter | Key::Tab => {
                 let (row, col) = self.cur;
+                let insert = &menu.item(menu.selected).insert;
+                if self.column.is_some() && !insert.contains('\n') {
+                    self.complete_column(&self.typed(menu.start), insert);
+                    return true;
+                }
+                self.column = None;
                 let line = &self.buf.lines[row];
                 let mut text: String = line[..menu.start].iter().collect();
                 text.push_str(&menu.item(menu.selected).insert);
@@ -235,8 +246,10 @@ impl Editor {
                 return true;
             }
             Key::Char(c) if is_word(*c) => {
-                let p = self.buf.insert(self.cur, &c.to_string());
-                self.set_cursor(p);
+                if !self.handle_column(key) {
+                    let p = self.buf.insert(self.cur, &c.to_string());
+                    self.set_cursor(p);
+                }
                 menu.filter(&self.typed(menu.start));
                 menu.auto = true;
                 self.menu = Some(menu).filter(|m| !m.shown.is_empty());
@@ -244,9 +257,11 @@ impl Editor {
                 return true;
             }
             Key::Backspace if self.cur.1 > menu.start => {
-                let (row, col) = self.cur;
-                self.buf.delete((row, col - 1), self.cur, self.cur);
-                self.set_cursor((row, col - 1));
+                if !self.handle_column(key) {
+                    let (row, col) = self.cur;
+                    self.buf.delete((row, col - 1), self.cur, self.cur);
+                    self.set_cursor((row, col - 1));
+                }
                 menu.filter(&self.typed(menu.start));
                 self.menu = Some(menu);
                 return true;

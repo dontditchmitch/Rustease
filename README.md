@@ -152,7 +152,16 @@ status bar then shows the mode.
 
 Numbers repeat, as in `3dd`. In normal mode Ctrl+R, Ctrl+D and Ctrl+U are redo
 and half pages; in insert mode they keep their usual meaning. `j k l` also move
-in the file panel. Not included: registers, marks, macros, block selection,
+in the file panel.
+
+The other controls keep working in vi mode: the mouse, Shift and Ctrl+A
+selections, Ctrl+C, X, V, Ctrl+/, Tab and Shift+Tab on a selection, bracket
+pairs, and code completion while inserting (Ctrl+N and Ctrl+P move in the list).
+For multiline editing use Alt+Up or Down, or select lines with `V` and press `I`
+or `A`; in normal mode `h l j k 0 $ x r p` act on every cursor, and a second Esc
+ends it. With a selection, `( [ " '` wrap it.
+
+Not included: registers, marks, macros, block selection,
 splits and search patterns.
 
 ## Shell commands and scripts

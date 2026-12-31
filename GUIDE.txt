@@ -215,6 +215,14 @@ Off unless you set vi_mode = true in the settings file (F9).
     Commands      :w :q :q! :wq :x :e FILE :12 :!cmd :sh :update
     Replace       :s/old/new/  or  :%s/old/new/g  (plain text)
 
+The other controls still work: mouse, selections, Ctrl+C X V, Ctrl+/,
+bracket pairs and completion (Ctrl+N and Ctrl+P move in the list).
+
+Multiline editing: use Alt+Up or Down, or select lines with V and press
+I or A. Then h l j k 0 $ x r p act on every cursor. The first Esc leaves
+insert mode and the second ends the extra cursors. With text selected,
+( [ " ' wrap it.
+
 Numbers repeat: 3dd removes three lines. Not included: registers, marks,
 macros, block selection, splits and search patterns.
 

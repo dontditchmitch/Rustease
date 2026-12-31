@@ -410,6 +410,7 @@ impl Editor {
 
     fn handle(&mut self, key: Key) {
         self.dispatch(key);
+        self.vi_sync();
         self.vi_clamp();
     }
 

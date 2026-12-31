@@ -84,7 +84,7 @@ fn parse(keys: &str, visual: bool) -> Parse {
     let motion = "hjklwWbBeE0^$G%{}fFtT;,".contains(name) || (name == 'g' && arg == Some('g'));
     let known = match operator {
         Some(op) => motion || object || name == op,
-        None if visual => motion || object || "dxcsy<>~pJoUuvV:".contains(name),
+        None if visual => motion || object || "dxcsy<>~pJoUuvV:IA([\"'".contains(name),
         None => motion || "iaIAoOxXsSDCYrJ~pPu.vVnN*/:Z".contains(name),
     };
     if !known {
@@ -339,9 +339,17 @@ impl Editor {
         self.buf.end_group();
     }
 
+    /// The selection can be taken away by other keys (cut, undo, a command).
+    pub(super) fn vi_sync(&mut self) {
+        if matches!(self.vi.mode, Mode::Visual | Mode::Lines) && self.anchor.is_none() {
+            self.vi.mode = Mode::Normal;
+        }
+    }
+
     /// In normal mode the cursor sits on a character, not after the last one.
     pub(super) fn vi_clamp(&mut self) {
-        if !self.vi_on() || self.vi.mode == Mode::Insert || self.selection().is_some() {
+        let typing = self.vi.mode == Mode::Insert || self.column.is_some();
+        if !self.vi_on() || typing || self.selection().is_some() {
             return;
         }
         let len = self.line_len(self.cur.0);
@@ -359,8 +367,12 @@ impl Editor {
             return false;
         }
         if self.vi.mode == Mode::Insert {
-            // Commands such as Ctrl+S are not part of what was typed.
-            if !self.vi.replaying && !matches!(key, Key::Ctrl(_) | Key::F(_)) {
+            // Commands such as Ctrl+S, and moving in the suggestion list, are
+            // not part of what was typed.
+            let command = matches!(key, Key::Ctrl(_) | Key::F(_) | Key::Complete)
+                || (self.menu.is_some() && matches!(key, Key::Up | Key::Down));
+            self.vi.forget |= self.column.is_some();
+            if !self.vi.replaying && !command {
                 self.vi.record.push(key.clone());
             }
             if *key != Key::Esc {
@@ -368,10 +380,23 @@ impl Editor {
             }
             self.menu = None;
             self.vi.mode = Mode::Normal;
-            self.set_cursor((self.cur.0, self.cur.1.saturating_sub(1)));
+            match self.column {
+                // Several cursors stay; another Esc ends them.
+                Some((first, x)) => self.set_column(first, x.saturating_sub(1)),
+                None => self.set_cursor((self.cur.0, self.cur.1.saturating_sub(1))),
+            }
             self.vi_finish();
             return true;
         }
+        if self.column.is_some() {
+            if self.vi_column_key(key) {
+                return true;
+            }
+            if matches!(key, Key::Char(_) | Key::Enter) {
+                self.column = None; // any other command is for one cursor
+            }
+        }
+        let selected = self.visual();
         let c = match key {
             Key::Char(c) => *c,
             Key::Left | Key::Backspace => 'h',
@@ -389,6 +414,8 @@ impl Editor {
                 return true;
             }
             Key::Ctrl('r') => {
+                self.vi_reset();
+                self.anchor = None;
                 if let Some(p) = self.buf.redo() {
                     self.set_cursor(p);
                 }
@@ -399,7 +426,25 @@ impl Editor {
                 self.vertical(if *c == 'd' { half } else { -half });
                 return true;
             }
-            Key::Tab | Key::BackTab | Key::Complete => return true,
+            Key::PageUp | Key::PageDown => {
+                // Keeps a selection, unlike the usual handling.
+                let page = self.layout.2.max(1) as isize;
+                self.vertical(if *key == Key::PageUp { -page } else { page });
+                return true;
+            }
+            // Indent the selected lines.
+            Key::Tab if selected => {
+                self.shift_block(true);
+                return true;
+            }
+            Key::Tab | Key::Complete => return true,
+            // Copying ends visual mode, as "y" does.
+            Key::Ctrl('c') if selected => {
+                self.handle_selection(key);
+                self.vi_reset();
+                self.anchor = None;
+                return true;
+            }
             // Everything else (Ctrl+S, F6, Shift+arrows...) works as usual.
             _ => return false,
         };
@@ -879,6 +924,96 @@ impl Editor {
         self.vi.replaying = false;
     }
 
+    /// A cursor on each selected line, at their common indent or past the
+    /// longest of them.
+    fn vi_cursors(&mut self, first: usize, last: usize, after: bool) {
+        let rows = &self.buf.lines[first..=last];
+        let x = if after {
+            rows.iter().map(|l| screen_x(l, l.len())).max()
+        } else {
+            rows.iter()
+                .filter(|l| l.iter().any(|c| !c.is_whitespace()))
+                .map(|l| screen_x(l, first_text(l)))
+                .min()
+        };
+        self.vi_reset();
+        self.buf.begin_group();
+        self.anchor = None;
+        self.vi.mode = Mode::Insert;
+        self.cur.0 = last;
+        self.set_column(first, x.unwrap_or(0));
+        self.message = format!("{} cursors (Esc twice to finish)", last - first + 1);
+    }
+
+    /// Normal-mode keys while there are several cursors. False ends that mode.
+    fn vi_column_key(&mut self, key: &Key) -> bool {
+        let Some((first, x)) = self.column else {
+            return false;
+        };
+        if self.vi.keys == "r" {
+            self.vi.keys.clear();
+            if let Key::Char(c) = key {
+                self.buf.begin_group();
+                self.handle_column(&Key::Delete);
+                self.handle_column(&Key::Char(*c));
+                self.handle_column(&Key::Left);
+                self.buf.end_group();
+            }
+            return true;
+        }
+        let end = |e: &Editor| {
+            let rows = first.min(e.cur.0)..=first.max(e.cur.0);
+            let widest = rows.map(|r| screen_x(&e.buf.lines[r], e.line_len(r))).max();
+            widest.unwrap_or(0)
+        };
+        match key {
+            Key::Char('h') | Key::Left => {
+                self.handle_column(&Key::Left);
+            }
+            Key::Char('l' | ' ') | Key::Right => {
+                self.handle_column(&Key::Right);
+            }
+            Key::Char('j') | Key::Down => self.add_cursor(1),
+            Key::Char('k') | Key::Up => self.add_cursor(-1),
+            Key::Char('0') | Key::Home => self.set_column(first, 0),
+            Key::Char('$') | Key::End => {
+                let x = end(self).saturating_sub(1);
+                self.set_column(first, x);
+            }
+            Key::Char('x') | Key::Delete => {
+                self.handle_column(&Key::Delete);
+            }
+            Key::Char('X') | Key::Backspace => {
+                self.handle_column(&Key::Backspace);
+            }
+            Key::Char('r') => self.vi.keys.push('r'),
+            Key::Char('p' | 'P') => {
+                if matches!(key, Key::Char('p')) {
+                    self.handle_column(&Key::Right);
+                }
+                if !self.handle_column(&Key::Ctrl('v')) {
+                    return false;
+                }
+            }
+            Key::Char(c @ ('i' | 'a' | 'I' | 'A')) => {
+                let x = match c {
+                    'a' => x + 1,
+                    'A' => end(self),
+                    _ => x,
+                };
+                self.buf.begin_group();
+                self.vi.mode = Mode::Insert;
+                self.set_column(first, x);
+            }
+            Key::Esc => {
+                self.column = None;
+                self.message.clear();
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn vi_visual(&mut self, p: Parsed) {
         let Some(anchor) = self.anchor else {
             return self.vi_reset();
@@ -947,6 +1082,11 @@ impl Editor {
                 }
             }
             ':' => self.vi.command = Some(String::new()),
+            'I' | 'A' => self.vi_cursors(first, last, p.name == 'A'),
+            '(' | '[' | '"' | '\'' => {
+                self.surround(p.name);
+                self.vi_reset();
+            }
             'i' | 'a' => {
                 let Some(what) = p.arg else { return };
                 if let Some((a, b)) = object(&self.buf.lines, self.cur, p.name == 'a', what) {
@@ -1223,6 +1363,81 @@ mod tests {
                 assert!(e.cur.1 <= e.buf.lines[e.cur.0].len(), "{text:?} {command}");
             }
         }
+    }
+
+    #[test]
+    fn several_cursors() {
+        let mut e = editor("one\ntwo\nsix");
+        e.handle(Key::AltDown);
+        e.handle(Key::AltDown);
+        keys(&mut e, "i- ¤");
+        assert_eq!(e.buf.text(), "- one\n- two\n- six");
+        assert!(e.column.is_some(), "the first Esc only leaves insert mode");
+        keys(&mut e, "0x");
+        assert_eq!(e.buf.text(), " one\n two\n six");
+        keys(&mut e, "r>a=¤¤");
+        assert_eq!(e.buf.text(), ">=one\n>=two\n>=six");
+        assert!(e.column.is_none());
+        keys(&mut e, "u");
+        assert_eq!(e.buf.text(), ">one\n>two\n>six"); // one step per insert
+    }
+
+    #[test]
+    fn a_cursor_on_each_selected_line() {
+        assert_eq!(after("  a\n    b\n  c", "VjjI//¤"), "  //a\n  //  b\n  //c");
+        assert_eq!(after("a\nbbb", "VjA;¤"), "a  ;\nbbb;");
+    }
+
+    #[test]
+    fn paste_and_tab_at_every_cursor() {
+        let mut e = editor("a\nb");
+        e.clipboard = "> ".into();
+        e.handle(Key::AltDown);
+        e.handle(Key::Ctrl('v'));
+        assert_eq!(e.buf.text(), "> a\n> b");
+        keys(&mut e, "i");
+        e.handle(Key::Tab);
+        assert_eq!(e.buf.text(), ">   a\n>   b");
+    }
+
+    #[test]
+    fn completion_works_with_vi_and_several_cursors() {
+        let mut e = editor("alphabet\n\n");
+        keys(&mut e, "jial");
+        assert!(e.menu.is_some(), "suggestions appear while inserting");
+        e.handle(Key::Tab);
+        assert_eq!(e.buf.text(), "alphabet\nalphabet\n");
+        keys(&mut e, "¤j.");
+        assert_eq!(e.buf.text(), "alphabet\nalphabet\nalphabet");
+
+        let mut e = editor("alphabet\n\n");
+        keys(&mut e, "j");
+        e.handle(Key::AltDown);
+        keys(&mut e, "ial");
+        e.handle(Key::Tab);
+        assert_eq!(e.buf.text(), "alphabet\nalphabet\nalphabet");
+    }
+
+    #[test]
+    fn other_controls_in_visual_mode() {
+        assert_eq!(after("abc", "vl("), "(ab)c");
+        let mut e = editor("ab\ncd");
+        keys(&mut e, "Vj");
+        e.handle(Key::Tab);
+        assert_eq!(e.buf.text(), "    ab\n    cd");
+        e.handle(Key::BackTab);
+        e.handle(Key::Comment);
+        assert_eq!(e.buf.text(), "// ab\n// cd");
+        e.handle(Key::Ctrl('x'));
+        assert!(e.vi.mode == Mode::Normal, "cutting ends visual mode");
+        // Redo while text is selected must not leave the selection off the end.
+        keys(&mut e, "u");
+        keys(&mut e, "Gv");
+        keys(&mut e, "§r");
+        assert!(e.anchor.is_none() && e.vi.mode == Mode::Normal);
+        keys(&mut e, "v");
+        e.handle(Key::Ctrl('c'));
+        assert!(e.vi.mode == Mode::Normal);
     }
 
     #[test]
